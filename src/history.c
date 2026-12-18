@@ -39,6 +39,32 @@ nut_history_boost (const char *key)
   return MIN (c * 20, 300);
 }
 
+static gint
+cmp_count_desc (gconstpointer a, gconstpointer b)
+{
+  int x = GPOINTER_TO_INT (g_hash_table_lookup (hist, *(char **) a));
+  int y = GPOINTER_TO_INT (g_hash_table_lookup (hist, *(char **) b));
+  return y - x;
+}
+
+/* Keys starting with `prefix`, most used first (strings owned by the array). */
+GPtrArray *
+nut_history_top (const char *prefix, int max)
+{
+  nut_history_load ();
+  GPtrArray *a = g_ptr_array_new_with_free_func (g_free);
+  GHashTableIter it;
+  gpointer k, v;
+  g_hash_table_iter_init (&it, hist);
+  while (g_hash_table_iter_next (&it, &k, &v))
+    if (g_str_has_prefix (k, prefix))
+      g_ptr_array_add (a, g_strdup (k));
+  g_ptr_array_sort (a, cmp_count_desc);
+  if ((int) a->len > max)
+    g_ptr_array_set_size (a, max);
+  return a;
+}
+
 void
 nut_history_bump (const char *key)
 {

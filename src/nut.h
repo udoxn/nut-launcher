@@ -23,6 +23,7 @@ typedef enum {
   NUT_KIND_CLIP,
   NUT_KIND_TIMER,
   NUT_KIND_HELP,
+  NUT_KIND_EMOJI,
 } NutKind;
 
 typedef struct {
@@ -72,6 +73,12 @@ void     nut_clip_shutdown    (void);
 void  nut_history_load  (void);
 int   nut_history_boost (const char *key);
 void  nut_history_bump  (const char *key);
+GPtrArray *nut_history_top (const char *prefix, int max);
+
+/* emoji.c ---------------------------------------------------------------- */
+void  nut_emoji_search   (const char *needle, GPtrArray *out, int max); /* needle folded */
+void  nut_emoji_used     (const char *emoji);
+void  nut_emoji_shutdown (void);
 
 /* calc.c ----------------------------------------------------------------- */
 /* Returns TRUE and sets *out if expr is a complete arithmetic expression. */

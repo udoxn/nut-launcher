@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nut-launcher\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 19:38+0900\n"
+"POT-Creation-Date: 2026-12-18 20:51+0900\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -51,161 +51,185 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/launcher.c:54
-msgid "Calculator"
+#: src/emoji.c:310
+msgid "No emoji data found (install ibus-data or unicode-data)"
 msgstr ""
 
-#: src/launcher.c:55
-msgid "Application"
+#: src/emoji.c:329
+msgid "Type a name or keyword, e.g. e smile"
 msgstr ""
 
-#: src/launcher.c:56
-msgid "System"
+#: src/emoji.c:330
+msgid "Frequently used emoji will be listed here"
 msgstr ""
 
 #: src/launcher.c:57
-msgid "URL"
+msgid "Calculator"
 msgstr ""
 
 #: src/launcher.c:58
-msgid "File"
+msgid "Application"
 msgstr ""
 
 #: src/launcher.c:59
-msgid "Folder"
+msgid "System"
 msgstr ""
 
 #: src/launcher.c:60
-msgid "Command"
+msgid "URL"
 msgstr ""
 
 #: src/launcher.c:61
-msgid "Web"
+msgid "File"
 msgstr ""
 
 #: src/launcher.c:62
-msgid "Window"
+msgid "Folder"
 msgstr ""
 
 #: src/launcher.c:63
-msgid "Clipboard"
+msgid "Command"
 msgstr ""
 
-#: src/launcher.c:64 src/timer.c:372
-msgid "Timer"
+#: src/launcher.c:64
+msgid "Web"
 msgstr ""
 
 #: src/launcher.c:65
+msgid "Window"
+msgstr ""
+
+#: src/launcher.c:66
+msgid "Clipboard"
+msgstr ""
+
+#: src/launcher.c:67 src/timer.c:372
+msgid "Timer"
+msgstr ""
+
+#: src/launcher.c:68
 msgid "Help"
 msgstr ""
 
-#: src/launcher.c:110
+#: src/launcher.c:69
+msgid "Emoji"
+msgstr ""
+
+#: src/launcher.c:115
 msgid "Lock Screen"
 msgstr ""
 
-#: src/launcher.c:111
+#: src/launcher.c:116
 msgid "Suspend"
 msgstr ""
 
-#: src/launcher.c:112
+#: src/launcher.c:117
 msgid "Log Out / Restart / Shut Down…"
 msgstr ""
 
-#: src/launcher.c:167
+#: src/launcher.c:172
 #, c-format
 msgid "Search the web for “%s”"
 msgstr ""
 
-#: src/launcher.c:195
+#: src/launcher.c:200
 msgid "Enter: run / Shift+Enter: run in a terminal"
 msgstr ""
 
-#: src/launcher.c:231
+#: src/launcher.c:261
 msgid "Clipboard history is disabled (enable it in Properties)"
 msgstr ""
 
-#: src/launcher.c:232
+#: src/launcher.c:262
 msgid "No matching history"
 msgstr ""
 
-#: src/launcher.c:233
+#: src/launcher.c:263
 msgid "No history yet"
 msgstr ""
 
-#: src/launcher.c:245
+#: src/launcher.c:275
 msgid "search terms  Apps, windows, files, URLs"
 msgstr ""
 
-#: src/launcher.c:246
+#: src/launcher.c:276
 msgid "Just type. Enter on an open window switches to it"
 msgstr ""
 
-#: src/launcher.c:247
+#: src/launcher.c:277
 msgid "t 5m  Timer"
 msgstr ""
 
-#: src/launcher.c:248
+#: src/launcher.c:278
 msgid "t 1h30m meeting · t 15:30 · t 25 = 25 min · “t ” lists timers"
 msgstr ""
 
-#: src/launcher.c:250
+#: src/launcher.c:280
+msgid "e text  Emoji"
+msgstr ""
+
+#: src/launcher.c:281
+msgid "Search emoji by name or keyword · Enter copies it"
+msgstr ""
+
+#: src/launcher.c:282
 msgid "cb text  Clipboard history"
 msgstr ""
 
-#: src/launcher.c:251
+#: src/launcher.c:283
 msgid "Enter copies / Shift+Delete removes from history"
 msgstr ""
 
-#: src/launcher.c:252
+#: src/launcher.c:284
 msgid "1+2*3  Calculator"
 msgstr ""
 
-#: src/launcher.c:253
+#: src/launcher.c:285
 msgid "sqrt(2), 2^10, =pi (= forces it) · Enter copies the result"
 msgstr ""
 
-#: src/launcher.c:255
+#: src/launcher.c:287
 msgid ">command  Run a shell command"
 msgstr ""
 
-#: src/launcher.c:256
+#: src/launcher.c:288
 msgid "Enter runs / Shift+Enter runs in a terminal"
 msgstr ""
 
-#: src/launcher.c:257
+#: src/launcher.c:289
 msgid "~/ or /  Open a path"
 msgstr ""
 
-#: src/launcher.c:258
+#: src/launcher.c:290
 msgid "Tab completes / Ctrl+Enter opens the parent folder"
 msgstr ""
 
-#: src/launcher.c:259
+#: src/launcher.c:291
 msgid "?text  Web search"
 msgstr ""
 
-#: src/launcher.c:260
+#: src/launcher.c:292
 msgid "Engine is set in Properties · URLs like example.com open directly"
 msgstr ""
 
-#: src/launcher.c:262
+#: src/launcher.c:294
 msgid "Keys"
 msgstr ""
 
-#: src/launcher.c:263
+#: src/launcher.c:295
 msgid ""
 "↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"
 msgstr ""
 
-#: src/launcher.c:304
+#: src/launcher.c:336
 msgid "Enter: copy to clipboard"
 msgstr ""
 
-#: src/launcher.c:314
+#: src/launcher.c:346
 msgid "Open in browser"
 msgstr ""
 
-#: src/launcher.c:913
+#: src/launcher.c:996
 msgid "Search  ( ? for help )"
 msgstr ""
 

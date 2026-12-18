@@ -35,6 +35,7 @@ static const char *css =
   ".nut-frame { border: 1px solid alpha(@theme_fg_color, 0.18);"
   "  border-radius: 12px; padding: 6px; }\n"
   ".nut-frame.flat { border-radius: 0; background-color: @theme_base_color; }\n"
+  ".nut-emoji { font-size: 26px; }\n"
   ".nut-placeholder { font-size: 20px; opacity: 0.45; }\n"
   ".nut-entry, .nut-entry:focus { font-size: 20px; min-height: 44px; border: none; box-shadow: none;"
   "  background: transparent; padding: 0 6px; }\n"
@@ -65,6 +66,7 @@ kind_label (NutKind k)
     case NUT_KIND_CLIP: return _("Clipboard");
     case NUT_KIND_TIMER: return _("Timer");
     case NUT_KIND_HELP: return _("Help");
+    case NUT_KIND_EMOJI: return _("Emoji");
     }
   return "";
 }
@@ -87,6 +89,7 @@ weighted (const NutResult *r)
     case NUT_KIND_CLIP: return r->score;
     case NUT_KIND_TIMER: return r->score;
     case NUT_KIND_HELP: return r->score;
+    case NUT_KIND_EMOJI: return r->score;
     }
   return 0;
 }
@@ -221,6 +224,31 @@ run_search (NutLauncher *l, const char *raw_in)
       }
   }
 
+  /* e <text> / emoji / 絵文字: emoji search */
+  {
+    const char *in = raw_in;
+    while (*in == ' ')
+      in++;
+    const char *arg = NULL;
+    if ((in[0] == 'e' || in[0] == 'E') && in[1] == ' ')
+      arg = in + 2;
+    else if (g_ascii_strncasecmp (in, "emoji", 5) == 0 && (in[5] == '\0' || in[5] == ' '))
+      arg = in + 5;
+    else if (g_str_has_prefix (in, "絵文字"))
+      arg = in + strlen ("絵文字");
+    else if (g_str_has_prefix (in, "えもじ"))
+      arg = in + strlen ("えもじ");
+    if (arg)
+      {
+        char *a = g_strstrip (g_strdup (arg));
+        char *needle = nut_fold (a);
+        nut_emoji_search (needle, res, MAX_ROWS);
+        g_free (needle);
+        g_free (a);
+        goto done;
+      }
+  }
+
   /* cb: clipboard history */
   if (g_ascii_strncasecmp (raw, "cb", 2) == 0 && (raw[2] == '\0' || raw[2] == ' '))
     {
@@ -249,6 +277,8 @@ run_search (NutLauncher *l, const char *raw_in)
         { N_("t 5m  Timer"),
           N_("t 1h30m meeting · t 15:30 · t 25 = 25 min · “t ” lists timers"),
           "alarm-symbolic", "t " },
+        { N_("e text  Emoji"),
+          N_("Search emoji by name or keyword · Enter copies it"), "face-smile", "e " },
         { N_("cb text  Clipboard history"),
           N_("Enter copies / Shift+Delete removes from history"), "edit-paste", "cb " },
         { N_("1+2*3  Calculator"),
@@ -362,9 +392,20 @@ make_row (NutResult *r, int idx)
 {
   GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
 
-  GtkWidget *img = r->icon ? gtk_image_new_from_gicon (r->icon, GTK_ICON_SIZE_DND)
-                           : gtk_image_new_from_icon_name ("application-x-executable", GTK_ICON_SIZE_DND);
-  gtk_image_set_pixel_size (GTK_IMAGE (img), ICON_SIZE);
+  GtkWidget *img;
+  if (r->kind == NUT_KIND_EMOJI)
+    {
+      /* the emoji itself in place of the icon */
+      img = gtk_label_new (r->data ? r->data : "🔍");
+      gtk_widget_set_size_request (img, ICON_SIZE, ICON_SIZE);
+      gtk_style_context_add_class (gtk_widget_get_style_context (img), "nut-emoji");
+    }
+  else
+    {
+      img = r->icon ? gtk_image_new_from_gicon (r->icon, GTK_ICON_SIZE_DND)
+                    : gtk_image_new_from_icon_name ("application-x-executable", GTK_ICON_SIZE_DND);
+      gtk_image_set_pixel_size (GTK_IMAGE (img), ICON_SIZE);
+    }
   gtk_box_pack_start (GTK_BOX (box), img, FALSE, FALSE, 0);
 
   GtkWidget *vb = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
@@ -604,6 +645,12 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
         nut_windows_activate (r->data, ts);
         break;
       }
+    case NUT_KIND_EMOJI:
+      if (!r->data)
+        return; /* hint row */
+      gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_CLIPBOARD), r->data, -1);
+      nut_emoji_used (r->data);
+      break;
     case NUT_KIND_HELP:
       if (r->data)
         nut_launcher_set_text (l, r->data); /* try the command right away */

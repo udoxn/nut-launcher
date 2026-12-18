@@ -74,7 +74,7 @@ nut_fold (const char *s)
 static inline gboolean
 is_sep (char c)
 {
-  return c == ' ' || c == '-' || c == '_' || c == '.' || c == '/' || c == '(';
+  return c == ' ' || c == '-' || c == '_' || c == '.' || c == '/' || c == '(' || c == '|';
 }
 
 int

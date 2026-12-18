@@ -45,6 +45,7 @@ Type `?` in the launcher to see every command. Pressing Enter on a help row puts
 | `?text` | Web search |
 | `~/`, `/` | Open a path (Tab completes) |
 | `t 5m`, `t 1h30m meeting`, `t 15:30` | Start a timer. A bare number means minutes. `t ` alone lists running timers; Enter cancels one |
+| `e text` | Search emoji by name or keyword (`e fire`, `e heart`). Enter copies it; `e ` alone lists your most used |
 | `cb text` | Search the clipboard history. Enter copies, Shift+Delete removes the entry |
 
 Keys: ↑↓ / Tab / Ctrl+N,P to select, Enter to run, Alt+1–9 to run a row directly, Ctrl+Enter to open a file's folder, Esc to close.
@@ -59,6 +60,10 @@ Open windows appear in normal results (matched by title and WM_CLASS). Enter bri
 
 When a timer ends you get a desktop notification with a "Snooze 5 min" button, and a sound. The remaining time is shown next to the panel icon (can be turned off). End times are wall-clock based, so timers stay correct across suspend, and they are saved to `~/.local/share/nut-launcher/timers.ini` so they survive panel restarts.
 
+### Emoji
+
+Names and keywords come from the IBus emoji dictionaries already on the system (`ibus-data`), in the UI language plus English, so `e 猫` and `e cat` both work. Without IBus it falls back to Unicode's `emoji-test.txt` (`unicode-data`, English names). The data is loaded on first use and freed after 10 minutes unused.
+
 ### Clipboard history
 
 Kept in memory only (up to 200 entries, never written to disk). Text copied by password managers (marked with `x-kde-passwordManagerHint`) is never recorded, even when a clipboard manager such as clipman offers it again later. Can be turned off in Properties.
@@ -71,6 +76,7 @@ Kept in memory only (up to 200 entries, never written to disk). Text copied by p
 - `src/files.c` index of the home folder, built on a worker thread (skips hidden folders, `node_modules`, `vendor`, …)
 - `src/windows.c` window list and switching via EWMH, plain Xlib
 - `src/clip.c` clipboard history
+- `src/emoji.c` emoji search (reads IBus `.dict` GVariant files directly; no libibus)
 - `src/timer.c` timers (notifications via org.freedesktop.Notifications over GDBus)
 - `src/calc.c` expression parser, `src/match.c` text normalization and scoring, `src/history.c` launch counts
 - `po/` translations
