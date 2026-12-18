@@ -124,9 +124,11 @@ play_sound (void)
   if (!g_file_test (SOUND_FILE, G_FILE_TEST_EXISTS))
     return;
   const char *argv[] = { "paplay", SOUND_FILE, NULL };
-  if (!g_spawn_async (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL |
+  char **env = nut_i18n_child_environ ();
+  if (!g_spawn_async (NULL, (char **) argv, env, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL |
                       G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL))
     gdk_display_beep (gdk_display_get_default ());
+  g_strfreev (env);
 }
 
 static void

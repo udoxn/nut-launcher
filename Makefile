@@ -13,11 +13,12 @@ PKGS_PLUGIN = $(PKGS_CORE) libxfce4panel-2.0 libxfce4util-1.0 libxfconf-0
 CFLAGS ?= -O2 -g
 CFLAGS += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -fPIC \
           -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
-          -DGETTEXT_PACKAGE=\"$(PACKAGE)\" -DLOCALEDIR=\"$(LOCALEDIR)\"
+          -DGETTEXT_PACKAGE=\"$(PACKAGE)\" -DLOCALEDIR=\"$(LOCALEDIR)\" \
+          -DNUT_LINGUAS=\"$(LINGUAS)\"
 LDFLAGS += -Wl,-z,relro,-z,now -Wl,--as-needed
 
 CORE_SRC = src/match.c src/calc.c src/history.c src/apps.c src/files.c src/icon.c \
-           src/windows.c src/clip.c src/timer.c src/launcher.c
+           src/windows.c src/clip.c src/timer.c src/i18n.c src/launcher.c
 CORE_OBJ = $(CORE_SRC:.c=.o)
 
 LINGUAS  = $(shell cat po/LINGUAS)

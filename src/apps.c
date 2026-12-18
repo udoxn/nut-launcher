@@ -172,6 +172,12 @@ nut_apps_icon_for_class (const char *f_class, const char *f_instance)
 }
 
 void
+nut_apps_invalidate (void)
+{
+  dirty = TRUE;
+}
+
+void
 nut_apps_shutdown (void)
 {
   if (monitor)

@@ -50,6 +50,7 @@ void  nut_apps_init    (void);
 void  nut_apps_search  (const char *needle, GPtrArray *out);
 void  nut_apps_shutdown(void);
 /* theme icon of the app whose WM_CLASS matches (folded); borrowed or NULL */
+void   nut_apps_invalidate     (void);  /* reload names, e.g. after a language change */
 GIcon *nut_apps_icon_for_class (const char *f_class, const char *f_instance);
 
 /* windows.c -------------------------------------------------------------- */
@@ -90,6 +91,13 @@ typedef enum { NUT_ICON_AUTO, NUT_ICON_WHITE, NUT_ICON_BLACK } NutIconColor;
 void             nut_icon_color_for_mode (NutIconColor mode, GtkWidget *widget, GdkRGBA *out);
 cairo_surface_t *nut_icon_surface        (int size, int scale, const GdkRGBA *color);
 GdkPixbuf       *nut_icon_pixbuf         (int size, const GdkRGBA *color);
+
+/* i18n.c ----------------------------------------------------------------- */
+void        nut_i18n_set_language   (const char *lang);   /* "" = follow the system */
+char      **nut_i18n_child_environ  (void);               /* g_strfreev () */
+void        nut_i18n_prepare_launch (GAppLaunchContext *ctx);
+GPtrArray  *nut_i18n_languages      (void);               /* codes, [0] = "" */
+const char *nut_i18n_language_name  (const char *code);
 
 /* timer.c ---------------------------------------------------------------- */
 typedef void (*NutTimerChanged) (gpointer data);

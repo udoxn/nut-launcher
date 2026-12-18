@@ -14,6 +14,8 @@ main (int argc, char **argv)
   /* NUT_LOCALEDIR lets the uninstalled build find po/locale */
   bindtextdomain (GETTEXT_PACKAGE, g_getenv ("NUT_LOCALEDIR") ? g_getenv ("NUT_LOCALEDIR") : LOCALEDIR);
   bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
+  if (g_getenv ("NUT_UI_LANG"))  /* same override as the plugin's Language setting */
+    nut_i18n_set_language (g_getenv ("NUT_UI_LANG"));
   NutLauncher *l = nut_launcher_new ();
   nut_clip_init ();
   nut_timer_init (NULL, NULL);

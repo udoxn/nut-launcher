@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nut-launcher\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 19:16+0900\n"
+"POT-Creation-Date: 2026-12-18 19:38+0900\n"
 "PO-Revision-Date: 2026-12-18 19:00+0900\n"
 "Last-Translator: udoxn\n"
 "Language-Team: Japanese\n"
@@ -84,7 +84,7 @@ msgstr "ウィンドウ"
 msgid "Clipboard"
 msgstr "クリップボード"
 
-#: src/launcher.c:64 src/timer.c:370
+#: src/launcher.c:64 src/timer.c:372
 msgid "Timer"
 msgstr "タイマー"
 
@@ -190,7 +190,8 @@ msgid "Keys"
 msgstr "キー操作"
 
 #: src/launcher.c:263
-msgid "↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"
+msgid ""
+"↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"
 msgstr ""
 "↑↓ / Tab / Ctrl+N,P で選択 · Enter で実行 · Alt+1〜9 で直接実行 · Esc で閉じ"
 "る"
@@ -203,123 +204,131 @@ msgstr "Enter: クリップボードにコピー"
 msgid "Open in browser"
 msgstr "ブラウザで開く"
 
-#: src/launcher.c:910
+#: src/launcher.c:913
 msgid "Search  ( ? for help )"
 msgstr "検索  ( ? でヘルプ )"
 
-#: src/plugin.c:105
+#: src/plugin.c:106
 #, c-format
 msgid "the command “%s”"
 msgstr "コマンド「%s」"
 
-#: src/plugin.c:111
+#: src/plugin.c:112
 #, c-format
 msgid "the window action “%s”"
 msgstr "ウィンドウ操作「%s」"
 
-#: src/plugin.c:330
+#: src/plugin.c:335
 msgid "(none)"
 msgstr "(未設定)"
 
-#: src/plugin.c:366
+#: src/plugin.c:371
 msgid "Shortcut removed"
 msgstr "ショートカットを解除しました"
 
 #. TRANSLATORS: "<Super>space is already assigned to the command “foo”"
-#: src/plugin.c:376
+#: src/plugin.c:381
 #, c-format
 msgid "%s is already assigned to %s"
 msgstr "%s は既に %s に割り当てられています"
 
-#: src/plugin.c:384
+#: src/plugin.c:389
 msgid "Shortcut set"
 msgstr "設定しました"
 
-#: src/plugin.c:387
+#: src/plugin.c:392
 msgid "Failed to set the shortcut"
 msgstr "設定に失敗しました"
 
-#: src/plugin.c:401
+#: src/plugin.c:406
 msgid "Could not grab the keyboard"
 msgstr "キーボードを取得できませんでした"
 
-#: src/plugin.c:405
+#: src/plugin.c:410
 msgid "Press a key… (Esc: cancel / BackSpace: clear)"
 msgstr "キーを押してください… (Esc: 取消 / BackSpace: 解除)"
 
-#: src/plugin.c:484
+#: src/plugin.c:523
 msgid "Nut Launcher Properties"
 msgstr "Nut Launcher の設定"
 
-#: src/plugin.c:487
+#: src/plugin.c:526
 msgid "_Close"
 msgstr "閉じる(_C)"
 
-#: src/plugin.c:497
+#: src/plugin.c:536
 msgid "Shortcut:"
 msgstr "ショートカット:"
 
-#: src/plugin.c:505
+#: src/plugin.c:538
+msgid "Language:"
+msgstr "言語:"
+
+#: src/plugin.c:547
+msgid "Automatic (system language)"
+msgstr "自動 (システムの言語)"
+
+#: src/plugin.c:561
 msgid "Cannot connect to xfconf"
 msgstr "xfconf に接続できません"
 
-#: src/plugin.c:510
+#: src/plugin.c:566
 msgid "Web search URL:"
 msgstr "Web 検索 URL:"
 
-#: src/plugin.c:514
+#: src/plugin.c:570
 #, no-c-format
 msgid "%s is replaced with the search terms"
 msgstr "%s が検索語に置き換えられます"
 
-#: src/plugin.c:519
+#: src/plugin.c:575
 msgid "Panel icon color:"
 msgstr "パネルアイコンの色:"
 
-#: src/plugin.c:521
+#: src/plugin.c:577
 msgid "Automatic (panel text color)"
 msgstr "自動 (パネルの文字色)"
 
-#: src/plugin.c:522
+#: src/plugin.c:578
 msgid "White"
 msgstr "白"
 
-#: src/plugin.c:523
+#: src/plugin.c:579
 msgid "Black"
 msgstr "黒"
 
-#: src/plugin.c:528
+#: src/plugin.c:584
 msgid "Background opacity:"
 msgstr "背景の不透明度:"
 
-#: src/plugin.c:534
+#: src/plugin.c:590
 #, no-c-format
 msgid ""
 "100% is fully opaque. Only has an effect while a compositor (e.g. picom) is "
 "running"
 msgstr "100% で透過なし。コンポジタ (picom など) が動作しているときのみ有効"
 
-#: src/plugin.c:538
+#: src/plugin.c:594
 msgid "Search files in the home folder"
 msgstr "ホームフォルダ内のファイルを検索する"
 
-#: src/plugin.c:543
+#: src/plugin.c:599
 msgid "Record clipboard history (kept in memory only, cleared on logout)"
 msgstr "クリップボード履歴を記録する (メモリ上のみ・ログアウトで消去)"
 
-#: src/plugin.c:545
+#: src/plugin.c:601
 msgid "Text copied by password managers is never recorded"
 msgstr "パスワードマネージャーがコピーした内容は記録しません"
 
-#: src/plugin.c:549
+#: src/plugin.c:605
 msgid "Show the timer countdown on the panel"
 msgstr "タイマーの残り時間をパネルに表示する"
 
-#: src/plugin.c:555
+#: src/plugin.c:611
 msgid "Type ? in the launcher to see all commands."
 msgstr "ランチャーで ? と入力するとコマンドの一覧が表示されます。"
 
-#: src/plugin.c:570
+#: src/plugin.c:626
 msgid "A Spotlight-like application launcher"
 msgstr "Spotlight 風のアプリランチャー"
 
@@ -341,64 +350,64 @@ msgstr "%d分"
 msgid "%ds "
 msgstr "%d秒"
 
-#: src/timer.c:159
+#: src/timer.c:161
 msgid "Snooze 5 min"
 msgstr "5分延長"
 
-#: src/timer.c:195
+#: src/timer.c:197
 msgid "Timer finished"
 msgstr "タイマー終了"
 
 #. TRANSLATORS: %s is a duration such as "5m"
-#: src/timer.c:197
+#: src/timer.c:199
 #, c-format
 msgid "The %s timer finished while the panel was not running"
 msgstr "%sのタイマーが停止中に終了していました"
 
-#: src/timer.c:198
+#: src/timer.c:200
 #, c-format
 msgid "The %s timer has finished"
 msgstr "%sのタイマーが終了しました"
 
-#: src/timer.c:361
+#: src/timer.c:363
 msgid "Timers"
 msgstr "タイマー"
 
 #. TRANSLATORS: tooltip line: "<label>  <remaining> left (ends <clock>)"
-#: src/timer.c:370
+#: src/timer.c:372
 #, c-format
 msgid "%s  %s left (%s)"
 msgstr "%s  残り %s (%s)"
 
-#: src/timer.c:482
+#: src/timer.c:484
 #, c-format
 msgid "Start a %s timer: %s"
 msgstr "%s のタイマーを開始: %s"
 
-#: src/timer.c:483
+#: src/timer.c:485
 #, c-format
 msgid "Start a %s timer"
 msgstr "%s のタイマーを開始"
 
-#: src/timer.c:484
+#: src/timer.c:486
 #, c-format
 msgid "Ends at %s · Enter: start"
 msgstr "%s に終了 · Enter: 開始"
 
-#: src/timer.c:496
+#: src/timer.c:498
 msgid "Examples: t 5m · t 1h30m meeting · t 3min tea · t 15:30"
 msgstr "例: t 5m · t 1h30m 会議 · t 3分 カップ麺 · t 15:30"
 
-#: src/timer.c:497
+#: src/timer.c:499
 msgid "A bare number means minutes (t 25 = 25 min) · Units: h m s"
 msgstr "数字だけなら分 (t 25 = 25分) · 単位: h/時間 m/分 s/秒"
 
-#: src/timer.c:507
+#: src/timer.c:509
 #, c-format
 msgid "%s left  %s"
 msgstr "残り %s  %s"
 
-#: src/timer.c:508
+#: src/timer.c:510
 #, c-format
 msgid "Ends at %s · Enter: cancel"
 msgstr "%s に終了 · Enter: キャンセル"

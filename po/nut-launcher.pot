@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nut-launcher\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 19:16+0900\n"
+"POT-Creation-Date: 2026-12-18 19:38+0900\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -91,7 +91,7 @@ msgstr ""
 msgid "Clipboard"
 msgstr ""
 
-#: src/launcher.c:64 src/timer.c:370
+#: src/launcher.c:64 src/timer.c:372
 msgid "Timer"
 msgstr ""
 
@@ -205,123 +205,131 @@ msgstr ""
 msgid "Open in browser"
 msgstr ""
 
-#: src/launcher.c:910
+#: src/launcher.c:913
 msgid "Search  ( ? for help )"
 msgstr ""
 
-#: src/plugin.c:105
+#: src/plugin.c:106
 #, c-format
 msgid "the command “%s”"
 msgstr ""
 
-#: src/plugin.c:111
+#: src/plugin.c:112
 #, c-format
 msgid "the window action “%s”"
 msgstr ""
 
-#: src/plugin.c:330
+#: src/plugin.c:335
 msgid "(none)"
 msgstr ""
 
-#: src/plugin.c:366
+#: src/plugin.c:371
 msgid "Shortcut removed"
 msgstr ""
 
 #. TRANSLATORS: "<Super>space is already assigned to the command “foo”"
-#: src/plugin.c:376
+#: src/plugin.c:381
 #, c-format
 msgid "%s is already assigned to %s"
 msgstr ""
 
-#: src/plugin.c:384
+#: src/plugin.c:389
 msgid "Shortcut set"
 msgstr ""
 
-#: src/plugin.c:387
+#: src/plugin.c:392
 msgid "Failed to set the shortcut"
 msgstr ""
 
-#: src/plugin.c:401
+#: src/plugin.c:406
 msgid "Could not grab the keyboard"
 msgstr ""
 
-#: src/plugin.c:405
+#: src/plugin.c:410
 msgid "Press a key… (Esc: cancel / BackSpace: clear)"
 msgstr ""
 
-#: src/plugin.c:484
+#: src/plugin.c:523
 msgid "Nut Launcher Properties"
 msgstr ""
 
-#: src/plugin.c:487
+#: src/plugin.c:526
 msgid "_Close"
 msgstr ""
 
-#: src/plugin.c:497
+#: src/plugin.c:536
 msgid "Shortcut:"
 msgstr ""
 
-#: src/plugin.c:505
+#: src/plugin.c:538
+msgid "Language:"
+msgstr ""
+
+#: src/plugin.c:547
+msgid "Automatic (system language)"
+msgstr ""
+
+#: src/plugin.c:561
 msgid "Cannot connect to xfconf"
 msgstr ""
 
-#: src/plugin.c:510
+#: src/plugin.c:566
 msgid "Web search URL:"
 msgstr ""
 
-#: src/plugin.c:514
+#: src/plugin.c:570
 #, no-c-format
 msgid "%s is replaced with the search terms"
 msgstr ""
 
-#: src/plugin.c:519
+#: src/plugin.c:575
 msgid "Panel icon color:"
 msgstr ""
 
-#: src/plugin.c:521
+#: src/plugin.c:577
 msgid "Automatic (panel text color)"
 msgstr ""
 
-#: src/plugin.c:522
+#: src/plugin.c:578
 msgid "White"
 msgstr ""
 
-#: src/plugin.c:523
+#: src/plugin.c:579
 msgid "Black"
 msgstr ""
 
-#: src/plugin.c:528
+#: src/plugin.c:584
 msgid "Background opacity:"
 msgstr ""
 
-#: src/plugin.c:534
+#: src/plugin.c:590
 #, no-c-format
 msgid ""
 "100% is fully opaque. Only has an effect while a compositor (e.g. picom) is "
 "running"
 msgstr ""
 
-#: src/plugin.c:538
+#: src/plugin.c:594
 msgid "Search files in the home folder"
 msgstr ""
 
-#: src/plugin.c:543
+#: src/plugin.c:599
 msgid "Record clipboard history (kept in memory only, cleared on logout)"
 msgstr ""
 
-#: src/plugin.c:545
+#: src/plugin.c:601
 msgid "Text copied by password managers is never recorded"
 msgstr ""
 
-#: src/plugin.c:549
+#: src/plugin.c:605
 msgid "Show the timer countdown on the panel"
 msgstr ""
 
-#: src/plugin.c:555
+#: src/plugin.c:611
 msgid "Type ? in the launcher to see all commands."
 msgstr ""
 
-#: src/plugin.c:570
+#: src/plugin.c:626
 msgid "A Spotlight-like application launcher"
 msgstr ""
 
@@ -343,64 +351,64 @@ msgstr ""
 msgid "%ds "
 msgstr ""
 
-#: src/timer.c:159
+#: src/timer.c:161
 msgid "Snooze 5 min"
 msgstr ""
 
-#: src/timer.c:195
+#: src/timer.c:197
 msgid "Timer finished"
 msgstr ""
 
 #. TRANSLATORS: %s is a duration such as "5m"
-#: src/timer.c:197
+#: src/timer.c:199
 #, c-format
 msgid "The %s timer finished while the panel was not running"
 msgstr ""
 
-#: src/timer.c:198
+#: src/timer.c:200
 #, c-format
 msgid "The %s timer has finished"
 msgstr ""
 
-#: src/timer.c:361
+#: src/timer.c:363
 msgid "Timers"
 msgstr ""
 
 #. TRANSLATORS: tooltip line: "<label>  <remaining> left (ends <clock>)"
-#: src/timer.c:370
+#: src/timer.c:372
 #, c-format
 msgid "%s  %s left (%s)"
 msgstr ""
 
-#: src/timer.c:482
+#: src/timer.c:484
 #, c-format
 msgid "Start a %s timer: %s"
 msgstr ""
 
-#: src/timer.c:483
+#: src/timer.c:485
 #, c-format
 msgid "Start a %s timer"
 msgstr ""
 
-#: src/timer.c:484
+#: src/timer.c:486
 #, c-format
 msgid "Ends at %s · Enter: start"
 msgstr ""
 
-#: src/timer.c:496
+#: src/timer.c:498
 msgid "Examples: t 5m · t 1h30m meeting · t 3min tea · t 15:30"
 msgstr ""
 
-#: src/timer.c:497
+#: src/timer.c:499
 msgid "A bare number means minutes (t 25 = 25 min) · Units: h m s"
 msgstr ""
 
-#: src/timer.c:507
+#: src/timer.c:509
 #, c-format
 msgid "%s left  %s"
 msgstr ""
 
-#: src/timer.c:508
+#: src/timer.c:510
 #, c-format
 msgid "Ends at %s · Enter: cancel"
 msgstr ""

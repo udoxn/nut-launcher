@@ -489,6 +489,7 @@ launch_ctx (NutLauncher *l)
 {
   GdkAppLaunchContext *ctx = gdk_display_get_app_launch_context (gtk_widget_get_display (l->win));
   gdk_app_launch_context_set_timestamp (ctx, gtk_get_current_event_time ());
+  nut_i18n_prepare_launch (G_APP_LAUNCH_CONTEXT (ctx)); /* user's language, not ours */
   return G_APP_LAUNCH_CONTEXT (ctx);
 }
 
@@ -496,23 +497,25 @@ static void
 spawn_shell (const char *cmd, gboolean terminal)
 {
   GError *err = NULL;
+  char **env = nut_i18n_child_environ (); /* user's language, not ours */
   if (terminal)
     {
       char *script = g_strdup_printf ("%s; exec \"${SHELL:-/bin/sh}\"", cmd);
       const char *argv[] = { "exo-open", "--launch", "TerminalEmulator", "sh", "-c", script, NULL };
-      if (!g_spawn_async (g_get_home_dir (), (char **) argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err))
+      if (!g_spawn_async (g_get_home_dir (), (char **) argv, env, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err))
         {
           g_clear_error (&err);
           const char *argv2[] = { "x-terminal-emulator", "-e", "sh", "-c", script, NULL };
-          g_spawn_async (g_get_home_dir (), (char **) argv2, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err);
+          g_spawn_async (g_get_home_dir (), (char **) argv2, env, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err);
         }
       g_free (script);
     }
   else
     {
       const char *argv[] = { "/bin/sh", "-c", cmd, NULL };
-      g_spawn_async (g_get_home_dir (), (char **) argv, NULL, 0, NULL, NULL, NULL, &err);
+      g_spawn_async (g_get_home_dir (), (char **) argv, env, 0, NULL, NULL, NULL, &err);
     }
+  g_strfreev (env);
   if (err)
     {
       g_warning ("nut-launcher: %s", err->message);

@@ -28,6 +28,7 @@ typedef struct {
   gboolean timer_on_panel;
   NutIconColor icon_color;
   int opacity; /* percent */
+  char *language; /* "" = follow the system */
 
   /* settings dialog */
   GtkWidget *dialog;
@@ -141,6 +142,7 @@ load_settings (Nut *n)
   n->clip_history = TRUE;
   n->timer_on_panel = TRUE;
   n->opacity = 85;
+  n->language = g_strdup ("");
   gboolean first_run = TRUE;
 
   char *file = xfce_panel_plugin_lookup_rc_file (n->plugin);
@@ -155,6 +157,8 @@ load_settings (Nut *n)
           n->clip_history = xfce_rc_read_bool_entry (rc, "clip_history", TRUE);
           n->timer_on_panel = xfce_rc_read_bool_entry (rc, "timer_on_panel", TRUE);
           n->opacity = CLAMP (xfce_rc_read_int_entry (rc, "opacity", 85), 30, 100);
+          g_free (n->language);
+          n->language = g_strdup (xfce_rc_read_entry (rc, "language", ""));
           n->icon_color = CLAMP (xfce_rc_read_int_entry (rc, "icon_color", NUT_ICON_AUTO),
                                  NUT_ICON_AUTO, NUT_ICON_BLACK);
           first_run = !xfce_rc_read_bool_entry (rc, "initialized", FALSE);
@@ -191,6 +195,7 @@ save_settings (Nut *n)
   xfce_rc_write_bool_entry (rc, "timer_on_panel", n->timer_on_panel);
   xfce_rc_write_int_entry (rc, "icon_color", n->icon_color);
   xfce_rc_write_int_entry (rc, "opacity", n->opacity);
+  xfce_rc_write_entry (rc, "language", n->language);
   xfce_rc_write_bool_entry (rc, "initialized", TRUE);
   xfce_rc_close (rc);
 }
@@ -463,6 +468,40 @@ on_dialog_response (GtkDialog *d, int resp, Nut *n)
   xfce_panel_plugin_unblock_menu (n->plugin);
 }
 
+static void on_configure (XfcePanelPlugin *plugin, Nut *n);
+
+/* Rebuild the properties dialog in the new language (from idle, not from
+ * inside the combo box's own signal handler). */
+static gboolean
+reopen_dialog (gpointer data)
+{
+  Nut *n = data;
+  if (n->dialog)
+    {
+      on_dialog_response (GTK_DIALOG (n->dialog), GTK_RESPONSE_CLOSE, n);
+      on_configure (n->plugin, n);
+    }
+  return G_SOURCE_REMOVE;
+}
+
+static void
+on_language_changed (GtkComboBox *c, Nut *n)
+{
+  const char *code = gtk_combo_box_get_active_id (c);
+  if (!code || g_strcmp0 (code, n->language) == 0)
+    return;
+  g_free (n->language);
+  n->language = g_strdup (code);
+  nut_i18n_set_language (n->language);
+  save_settings (n);
+
+  /* everything built with the old language is recreated on next use */
+  nut_apps_invalidate ();
+  g_clear_pointer (&n->launcher, nut_launcher_free);
+  update_timer_display (n);
+  g_idle_add (reopen_dialog, n);
+}
+
 static GtkWidget *
 grid_label (const char *text)
 {
@@ -495,6 +534,23 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   gtk_box_pack_start (GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (n->dialog))), grid, TRUE, TRUE, 0);
 
   gtk_grid_attach (GTK_GRID (grid), grid_label (_("Shortcut:")), 0, 0, 1, 1);
+
+  gtk_grid_attach (GTK_GRID (grid), grid_label (_("Language:")), 0, 4, 1, 1);
+  GtkWidget *lang = gtk_combo_box_text_new ();
+  GPtrArray *langs = nut_i18n_languages ();
+  for (guint i = 0; i < langs->len; i++)
+    {
+      const char *code = langs->pdata[i];
+      /* languages are listed by their own name, so they stay recognisable */
+      gtk_combo_box_text_append (GTK_COMBO_BOX_TEXT (lang), code,
+                                 *code ? nut_i18n_language_name (code)
+                                       : _("Automatic (system language)"));
+    }
+  g_ptr_array_unref (langs);
+  if (!gtk_combo_box_set_active_id (GTK_COMBO_BOX (lang), n->language))
+    gtk_combo_box_set_active (GTK_COMBO_BOX (lang), 0);
+  g_signal_connect (lang, "changed", G_CALLBACK (on_language_changed), n);
+  gtk_grid_attach (GTK_GRID (grid), lang, 1, 4, 1, 1);
   n->accel_button = gtk_button_new ();
   gtk_widget_set_hexpand (n->accel_button, TRUE);
   gtk_widget_set_sensitive (n->accel_button, n->xfconf_ok);
@@ -587,6 +643,7 @@ on_free_data (XfcePanelPlugin *plugin, Nut *n)
   nut_timer_shutdown ();
   nut_apps_shutdown ();
   g_free (n->web_url);
+  g_free (n->language);
   if (n->xfconf_ok)
     xfconf_shutdown ();
   g_free (n);
@@ -616,6 +673,7 @@ construct (XfcePanelPlugin *plugin)
     }
 
   load_settings (n);
+  nut_i18n_set_language (n->language); /* before any translated widget exists */
   save_settings (n);
   nut_clip_init ();
 

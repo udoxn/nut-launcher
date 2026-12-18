@@ -7,7 +7,7 @@ A Spotlight-like launcher for the Xfce panel. Press a shortcut and a search box 
 Written in C with GTK 3 as an xfce4-panel plugin. It has no runtime dependencies beyond Xfce itself, and runs as a separate process, so it cannot take the panel down with it.
 
 - Target: Xfce 4.20 on X11 (developed on Debian 13)
-- Languages: English, Japanese (follows the system locale)
+- Languages: English, Japanese (follows the system locale, or pick one in Properties)
 
 ## Build and install
 
@@ -26,7 +26,7 @@ xfce4-panel -r        # only needed when updating an installed version
 
 Then right-click the panel → Panel → Add New Items… → **Nut Launcher**.
 
-When the plugin is first added it registers **Super+Space** as its shortcut (unless that key is already taken). Change it in the plugin's Properties, together with the panel icon color (automatic / white / black), background opacity, web search engine, and more.
+When the plugin is first added it registers **Super+Space** as its shortcut (unless that key is already taken). Change it in the plugin's Properties, together with the language, panel icon color (automatic / white / black), background opacity, web search engine, and more.
 
 To uninstall, remove the item from the panel (this also removes the shortcut), then run `sudo make uninstall`.
 
@@ -85,7 +85,9 @@ msginit -i po/nut-launcher.pot -l de -o po/de.po
 echo de >> po/LINGUAS
 ```
 
-After changing strings in the source, `make update-po` refreshes every `.po` file.
+After changing strings in the source, `make update-po` refreshes every `.po` file. Languages listed in `po/LINGUAS` show up automatically in the Language setting.
+
+The Language setting only affects the plugin's own process (via `$LANGUAGE`). Applications started from the launcher still get your normal language.
 
 ## License
 

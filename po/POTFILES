@@ -2,6 +2,7 @@ src/apps.c
 src/calc.c
 src/clip.c
 src/files.c
+src/i18n.c
 src/launcher.c
 src/plugin.c
 src/timer.c
