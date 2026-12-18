@@ -11,6 +11,33 @@ main (int argc, char **argv)
   gtk_init (&argc, &argv);
   NutLauncher *l = nut_launcher_new ();
   nut_clip_init ();
+  nut_timer_init (NULL, NULL);
+
+  if (argc >= 3 && g_str_equal (argv[1], "-timer"))
+    {
+      /* -timer "<arg>" <run-seconds>: start a timer (arg may be "") and run */
+      if (*argv[2])
+        {
+          char *d = g_strconcat ("new:", argv[2], NULL);
+          g_print ("start: %s\n", nut_timer_activate (d) ? "ok" : "invalid");
+          g_free (d);
+        }
+      gint64 until = g_get_monotonic_time () + atoi (argv[3]) * G_USEC_PER_SEC;
+      while (g_get_monotonic_time () < until)
+        {
+          g_main_context_iteration (NULL, FALSE);
+          g_usleep (20000);
+          static gint64 last;
+          if (g_get_monotonic_time () - last > G_USEC_PER_SEC)
+            {
+              last = g_get_monotonic_time ();
+              char *st = nut_timer_status ();
+              g_print ("count=%u status=%s\n", nut_timer_count (), st ? st : "-");
+              g_free (st);
+            }
+        }
+      return 0;
+    }
 
   if (argc >= 3 && g_str_equal (argv[1], "-c"))
     {

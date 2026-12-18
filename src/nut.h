@@ -18,6 +18,7 @@ typedef enum {
   NUT_KIND_WEB,
   NUT_KIND_WINDOW,
   NUT_KIND_CLIP,
+  NUT_KIND_TIMER,
 } NutKind;
 
 typedef struct {
@@ -85,6 +86,20 @@ typedef enum { NUT_ICON_AUTO, NUT_ICON_WHITE, NUT_ICON_BLACK } NutIconColor;
 void             nut_icon_color_for_mode (NutIconColor mode, GtkWidget *widget, GdkRGBA *out);
 cairo_surface_t *nut_icon_surface        (int size, int scale, const GdkRGBA *color);
 GdkPixbuf       *nut_icon_pixbuf         (int size, const GdkRGBA *color);
+
+/* timer.c ---------------------------------------------------------------- */
+typedef void (*NutTimerChanged) (gpointer data);
+void     nut_timer_init     (NutTimerChanged cb, gpointer data); /* cb: every second while running */
+void     nut_timer_shutdown (void);
+gboolean nut_timer_parse    (const char *arg, gint64 *end, gint64 *total, char **label);
+guint    nut_timer_start    (gint64 end, gint64 total, const char *label);
+void     nut_timer_cancel   (guint id);
+guint    nut_timer_count    (void);
+char    *nut_timer_status   (void);
+char    *nut_timer_tooltip  (void);
+char    *nut_timer_format_remaining (gint64 usec);
+void     nut_timer_search   (const char *arg, GPtrArray *out);
+gboolean nut_timer_activate (const char *data);
 
 /* launcher.c ------------------------------------------------------------- */
 typedef struct _NutLauncher NutLauncher;

@@ -20,6 +20,8 @@ struct _NutLauncher {
   gint64     shown_at;
   gint64     hidden_at;
   gboolean   path_mode;
+  gboolean   timer_mode;
+  guint      timer_tick;   /* live countdown while the timer list is shown */
   int        fixed_h;
   GtkCssProvider *opacity_css;     /* frame height with MAX_ROWS rows; 0 = not measured */
 };
@@ -57,6 +59,7 @@ kind_label (NutKind k)
     case NUT_KIND_WEB:  return "Web";
     case NUT_KIND_WINDOW: return "ウィンドウ";
     case NUT_KIND_CLIP: return "クリップボード";
+    case NUT_KIND_TIMER: return "タイマー";
     }
   return "";
 }
@@ -77,6 +80,7 @@ weighted (const NutResult *r)
     case NUT_KIND_WEB:  return -1;
     case NUT_KIND_WINDOW: return r->score;
     case NUT_KIND_CLIP: return r->score;
+    case NUT_KIND_TIMER: return r->score;
     }
   return 0;
 }
@@ -165,6 +169,7 @@ run_search (NutLauncher *l, const char *raw_in)
   GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
   char *raw = g_strstrip (g_strdup (raw_in));
   l->path_mode = FALSE;
+  l->timer_mode = FALSE;
 
   if (!*raw)
     goto done;
@@ -184,6 +189,27 @@ run_search (NutLauncher *l, const char *raw_in)
         }
       goto done;
     }
+
+  /* t <time> [label] / timer / タイマー: timers. Checked on the unstripped
+   * input because "t " (with the space) is what switches the mode. */
+  {
+    const char *in = raw_in;
+    while (*in == ' ')
+      in++;
+    const char *arg = NULL;
+    if ((in[0] == 't' || in[0] == 'T') && in[1] == ' ')
+      arg = in + 2;
+    else if (g_ascii_strncasecmp (in, "timer", 5) == 0 && (in[5] == '\0' || in[5] == ' '))
+      arg = in + 5;
+    else if (g_str_has_prefix (in, "タイマー"))
+      arg = in + strlen ("タイマー");
+    if (arg)
+      {
+        l->timer_mode = TRUE;
+        nut_timer_search (arg, res);
+        goto done;
+      }
+  }
 
   /* cb: clipboard history */
   if (g_ascii_strncasecmp (raw, "cb", 2) == 0 && (raw[2] == '\0' || raw[2] == ' '))
@@ -325,6 +351,8 @@ make_row (NutResult *r, int idx)
   return row;
 }
 
+static gboolean timer_tick (gpointer data);
+
 static void
 refresh (NutLauncher *l)
 {
@@ -366,6 +394,29 @@ refresh (NutLauncher *l)
   if (any)
     gtk_list_box_select_row (GTK_LIST_BOX (l->list),
                              gtk_list_box_get_row_at_index (GTK_LIST_BOX (l->list), 0));
+
+  if (l->timer_mode && nut_timer_count () > 0 && !l->timer_tick)
+    l->timer_tick = g_timeout_add_seconds (1, timer_tick, l);
+}
+
+static gboolean
+timer_tick (gpointer data)
+{
+  NutLauncher *l = data;
+  if (!l->timer_mode || !gtk_widget_get_visible (l->win) || nut_timer_count () == 0)
+    {
+      if (l->timer_mode && gtk_widget_get_visible (l->win))
+        refresh (l); /* last timer just ended: drop its row */
+      l->timer_tick = 0;
+      return G_SOURCE_REMOVE;
+    }
+  GtkListBoxRow *sel = gtk_list_box_get_selected_row (GTK_LIST_BOX (l->list));
+  int idx = sel ? gtk_list_box_row_get_index (sel) : 0;
+  refresh (l);
+  GtkListBoxRow *row = gtk_list_box_get_row_at_index (GTK_LIST_BOX (l->list), idx);
+  if (row)
+    gtk_list_box_select_row (GTK_LIST_BOX (l->list), row);
+  return G_SOURCE_CONTINUE;
 }
 
 static int
@@ -504,6 +555,16 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
         nut_windows_activate (r->data, ts);
         break;
       }
+    case NUT_KIND_TIMER:
+      if (!nut_timer_activate (r->data))
+        return; /* help row */
+      if (g_str_has_prefix (r->data, "cancel:"))
+        {
+          /* stay open so the updated list is visible */
+          refresh (l);
+          return;
+        }
+      break;
     case NUT_KIND_CLIP:
       if (!r->data)
         return; /* informational row */
@@ -798,7 +859,7 @@ nut_launcher_new (void)
    * us, so draw our own on top and show it whenever the entry is empty. */
   GtkWidget *overlay = gtk_overlay_new ();
   gtk_container_add (GTK_CONTAINER (overlay), l->entry);
-  l->placeholder = gtk_label_new ("検索  ( >コマンド  ?Web  ~/パス  =計算  cb 履歴 )");
+  l->placeholder = gtk_label_new ("検索  ( >コマンド  ?Web  ~/パス  =計算  cb 履歴  t タイマー )");
   gtk_label_set_xalign (GTK_LABEL (l->placeholder), 0);
   gtk_label_set_ellipsize (GTK_LABEL (l->placeholder), PANGO_ELLIPSIZE_END);
   gtk_widget_set_halign (l->placeholder, GTK_ALIGN_FILL);
@@ -849,6 +910,8 @@ nut_launcher_free (NutLauncher *l)
 {
   if (!l)
     return;
+  if (l->timer_tick)
+    g_source_remove (l->timer_tick);
   g_signal_handlers_disconnect_by_data (gtk_widget_get_screen (l->win), l);
   gtk_widget_destroy (l->win);
   if (l->results)

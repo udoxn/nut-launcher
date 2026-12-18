@@ -1,0 +1,534 @@
+/* Timers: "t 5m", "t 1h30m 会議", "t 3分 カップ麺", "t 15:30".
+ * Driven by wall-clock end times checked once a second (only while a timer
+ * runs), so they survive suspend; persisted so they survive panel restarts.
+ * Expiry raises a desktop notification (with a snooze action) and a sound. */
+#include "nut.h"
+#include <string.h>
+#include <stdio.h>
+#include <glib/gstdio.h>
+
+#define SNOOZE_USEC  ((gint64) 5 * 60 * G_USEC_PER_SEC)
+#define MAX_DURATION ((gint64) 7 * 24 * 3600 * G_USEC_PER_SEC)
+#define SOUND_FILE   "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
+
+typedef struct {
+  guint id;
+  gint64 end;      /* g_get_real_time () based */
+  gint64 total;    /* original length, for display */
+  char *label;
+} Timer;
+
+static GList *timers;        /* sorted by end time */
+static guint next_id = 1;
+static guint tick_source;
+static NutTimerChanged changed_cb;
+static gpointer changed_data;
+static char *store_path;
+
+static GDBusConnection *bus;
+static guint action_sub;
+static GHashTable *notif_labels; /* notification id -> label (for snooze) */
+
+static void
+timer_free (gpointer p)
+{
+  Timer *t = p;
+  g_free (t->label);
+  g_slice_free (Timer, t);
+}
+
+static gint
+cmp_end (gconstpointer a, gconstpointer b)
+{
+  gint64 x = ((const Timer *) a)->end, y = ((const Timer *) b)->end;
+  return x < y ? -1 : x > y;
+}
+
+/* --------------------------------------------------------------- persist */
+
+static void
+save (void)
+{
+  if (!store_path)
+    return;
+  if (!timers)
+    {
+      g_unlink (store_path);
+      return;
+    }
+  GKeyFile *kf = g_key_file_new ();
+  for (GList *l = timers; l; l = l->next)
+    {
+      Timer *t = l->data;
+      char grp[32];
+      g_snprintf (grp, sizeof grp, "timer%u", t->id);
+      g_key_file_set_int64 (kf, grp, "end", t->end);
+      g_key_file_set_int64 (kf, grp, "total", t->total);
+      g_key_file_set_string (kf, grp, "label", t->label ? t->label : "");
+    }
+  char *dir = g_path_get_dirname (store_path);
+  g_mkdir_with_parents (dir, 0700);
+  g_free (dir);
+  g_key_file_save_to_file (kf, store_path, NULL);
+  g_key_file_unref (kf);
+}
+
+/* ------------------------------------------------------------- formatting */
+
+char *
+nut_timer_format_remaining (gint64 usec)
+{
+  gint64 s = MAX (0, (usec + G_USEC_PER_SEC - 1) / G_USEC_PER_SEC); /* round up */
+  if (s >= 3600)
+    return g_strdup_printf ("%" G_GINT64_FORMAT ":%02d:%02d", s / 3600, (int) (s / 60 % 60), (int) (s % 60));
+  return g_strdup_printf ("%d:%02d", (int) (s / 60), (int) (s % 60));
+}
+
+static char *
+format_length (gint64 usec)
+{
+  gint64 s = usec / G_USEC_PER_SEC;
+  GString *g = g_string_new (NULL);
+  if (s >= 3600)
+    g_string_append_printf (g, "%" G_GINT64_FORMAT "時間", s / 3600);
+  if (s % 3600 >= 60)
+    g_string_append_printf (g, "%d分", (int) (s % 3600 / 60));
+  if (s % 60 || s == 0)
+    g_string_append_printf (g, "%d秒", (int) (s % 60));
+  return g_string_free (g, FALSE);
+}
+
+static char *
+format_clock (gint64 real_usec)
+{
+  GDateTime *dt = g_date_time_new_from_unix_local (real_usec / G_USEC_PER_SEC);
+  GDateTime *now = g_date_time_new_now_local ();
+  gboolean same_day = g_date_time_get_day_of_year (dt) == g_date_time_get_day_of_year (now) &&
+                      g_date_time_get_year (dt) == g_date_time_get_year (now);
+  char *s = g_date_time_format (dt, same_day ? "%H:%M:%S" : "%m/%d %H:%M");
+  g_date_time_unref (now);
+  g_date_time_unref (dt);
+  return s;
+}
+
+/* ---------------------------------------------------------- notification */
+
+static void
+play_sound (void)
+{
+  if (!g_file_test (SOUND_FILE, G_FILE_TEST_EXISTS))
+    return;
+  const char *argv[] = { "paplay", SOUND_FILE, NULL };
+  if (!g_spawn_async (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL |
+                      G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL))
+    gdk_display_beep (gdk_display_get_default ());
+}
+
+static void
+on_notify_reply (GObject *src, GAsyncResult *res, gpointer data)
+{
+  char *label = data;
+  GVariant *v = g_dbus_connection_call_finish (G_DBUS_CONNECTION (src), res, NULL);
+  if (v && notif_labels)
+    {
+      guint32 id;
+      g_variant_get (v, "(u)", &id);
+      g_hash_table_replace (notif_labels, GUINT_TO_POINTER (id), label);
+      label = NULL;
+    }
+  if (v)
+    g_variant_unref (v);
+  g_free (label);
+}
+
+static void
+notify (const char *summary, const char *body, const char *label, gboolean snooze)
+{
+  if (!bus)
+    return;
+  GVariantBuilder actions, hints;
+  g_variant_builder_init (&actions, G_VARIANT_TYPE ("as"));
+  if (snooze)
+    {
+      g_variant_builder_add (&actions, "s", "snooze");
+      g_variant_builder_add (&actions, "s", "5分延長");
+    }
+  g_variant_builder_init (&hints, G_VARIANT_TYPE ("a{sv}"));
+  g_variant_builder_add (&hints, "{sv}", "urgency", g_variant_new_byte (2)); /* critical: stays */
+  g_variant_builder_add (&hints, "{sv}", "desktop-entry", g_variant_new_string ("nut-launcher"));
+
+  g_dbus_connection_call (bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                          "org.freedesktop.Notifications", "Notify",
+                          g_variant_new ("(susssasa{sv}i)", "Nut Launcher", 0, "alarm-symbolic",
+                                         summary, body ? body : "", &actions, &hints, 0),
+                          G_VARIANT_TYPE ("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+                          on_notify_reply, g_strdup (label ? label : ""));
+}
+
+static void
+on_action (GDBusConnection *c, const char *sender, const char *path, const char *iface,
+           const char *signal, GVariant *params, gpointer u)
+{
+  guint32 id;
+  const char *action;
+  g_variant_get (params, "(u&s)", &id, &action);
+  if (!notif_labels || !g_hash_table_contains (notif_labels, GUINT_TO_POINTER (id)))
+    return; /* not ours */
+  if (g_strcmp0 (action, "snooze") == 0)
+    {
+      const char *label = g_hash_table_lookup (notif_labels, GUINT_TO_POINTER (id));
+      nut_timer_start (g_get_real_time () + SNOOZE_USEC, SNOOZE_USEC, label);
+    }
+  g_hash_table_remove (notif_labels, GUINT_TO_POINTER (id));
+}
+
+static void
+fire (Timer *t, gboolean late)
+{
+  char *len = format_length (t->total);
+  char *summary = t->label && *t->label ? g_strdup_printf ("⏰ %s", t->label)
+                                        : g_strdup ("⏰ タイマー終了");
+  char *body = late ? g_strdup_printf ("%sのタイマーが停止中に終了していました", len)
+                    : g_strdup_printf ("%sのタイマーが終了しました", len);
+  notify (summary, body, t->label, TRUE);
+  play_sound ();
+  g_free (body);
+  g_free (summary);
+  g_free (len);
+}
+
+/* ------------------------------------------------------------------ tick */
+
+static void ensure_tick (void);
+
+static gboolean
+on_tick (gpointer u)
+{
+  gint64 now = g_get_real_time ();
+  gboolean fired = FALSE;
+  while (timers && ((Timer *) timers->data)->end <= now)
+    {
+      Timer *t = timers->data;
+      timers = g_list_delete_link (timers, timers);
+      fire (t, FALSE);
+      timer_free (t);
+      fired = TRUE;
+    }
+  if (fired)
+    save ();
+  if (changed_cb)
+    changed_cb (changed_data);
+  if (!timers)
+    {
+      tick_source = 0;
+      return G_SOURCE_REMOVE;
+    }
+  return G_SOURCE_CONTINUE;
+}
+
+static void
+ensure_tick (void)
+{
+  if (timers && !tick_source)
+    tick_source = g_timeout_add_seconds (1, on_tick, NULL);
+}
+
+/* ----------------------------------------------------------------- public */
+
+void
+nut_timer_init (NutTimerChanged cb, gpointer data)
+{
+  changed_cb = cb;
+  changed_data = data;
+  if (store_path)
+    return;
+  store_path = g_build_filename (g_get_user_data_dir (), "nut-launcher", "timers.ini", NULL);
+  notif_labels = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+
+  bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
+  if (bus)
+    action_sub = g_dbus_connection_signal_subscribe (bus, "org.freedesktop.Notifications",
+                                                     "org.freedesktop.Notifications", "ActionInvoked",
+                                                     "/org/freedesktop/Notifications", NULL,
+                                                     G_DBUS_SIGNAL_FLAGS_NONE, on_action, NULL, NULL);
+
+  /* restore timers from a previous session / panel restart */
+  GKeyFile *kf = g_key_file_new ();
+  if (g_key_file_load_from_file (kf, store_path, G_KEY_FILE_NONE, NULL))
+    {
+      gint64 now = g_get_real_time ();
+      char **groups = g_key_file_get_groups (kf, NULL);
+      for (char **g = groups; *g; g++)
+        {
+          Timer *t = g_slice_new0 (Timer);
+          t->id = next_id++;
+          t->end = g_key_file_get_int64 (kf, *g, "end", NULL);
+          t->total = g_key_file_get_int64 (kf, *g, "total", NULL);
+          t->label = g_key_file_get_string (kf, *g, "label", NULL);
+          if (t->end <= now)
+            {
+              fire (t, TRUE);
+              timer_free (t);
+            }
+          else
+            timers = g_list_insert_sorted (timers, t, cmp_end);
+        }
+      g_strfreev (groups);
+      save ();
+    }
+  g_key_file_unref (kf);
+  ensure_tick ();
+}
+
+void
+nut_timer_shutdown (void)
+{
+  if (tick_source)
+    g_source_remove (tick_source);
+  tick_source = 0;
+  if (bus && action_sub)
+    g_dbus_connection_signal_unsubscribe (bus, action_sub);
+  action_sub = 0;
+  g_clear_object (&bus);
+  g_clear_pointer (&notif_labels, g_hash_table_destroy);
+  /* keep the file: timers resume when the plugin comes back */
+  g_list_free_full (timers, timer_free);
+  timers = NULL;
+  g_clear_pointer (&store_path, g_free);
+  changed_cb = NULL;
+}
+
+guint
+nut_timer_start (gint64 end, gint64 total, const char *label)
+{
+  Timer *t = g_slice_new0 (Timer);
+  t->id = next_id++;
+  t->end = end;
+  t->total = total;
+  t->label = g_strdup (label && *label ? label : NULL);
+  timers = g_list_insert_sorted (timers, t, cmp_end);
+  save ();
+  ensure_tick ();
+  if (changed_cb)
+    changed_cb (changed_data);
+  return t->id;
+}
+
+void
+nut_timer_cancel (guint id)
+{
+  for (GList *l = timers; l; l = l->next)
+    {
+      Timer *t = l->data;
+      if (t->id == id)
+        {
+          timers = g_list_delete_link (timers, l);
+          timer_free (t);
+          save ();
+          if (changed_cb)
+            changed_cb (changed_data);
+          return;
+        }
+    }
+}
+
+guint
+nut_timer_count (void)
+{
+  return g_list_length (timers);
+}
+
+/* remaining time of the soonest timer, e.g. "4:59"; NULL if none */
+char *
+nut_timer_status (void)
+{
+  if (!timers)
+    return NULL;
+  return nut_timer_format_remaining (((Timer *) timers->data)->end - g_get_real_time ());
+}
+
+char *
+nut_timer_tooltip (void)
+{
+  if (!timers)
+    return NULL;
+  GString *s = g_string_new ("タイマー");
+  gint64 now = g_get_real_time ();
+  for (GList *l = timers; l; l = l->next)
+    {
+      Timer *t = l->data;
+      char *rem = nut_timer_format_remaining (t->end - now);
+      char *clk = format_clock (t->end);
+      g_string_append_printf (s, "\n%s  残り %s (%s)", t->label ? t->label : "タイマー", rem, clk);
+      g_free (clk);
+      g_free (rem);
+    }
+  return g_string_free (s, FALSE);
+}
+
+/* ---------------------------------------------------------------- parse */
+
+/* Parses "<duration or HH:MM> [label]". Input is NFKC-normalised so
+ * full-width digits work. Returns FALSE if no time could be read. */
+gboolean
+nut_timer_parse (const char *arg, gint64 *end, gint64 *total, char **label)
+{
+  char *norm = g_utf8_normalize (arg, -1, G_NORMALIZE_ALL_COMPOSE);
+  const char *p = norm ? norm : arg;
+  while (*p == ' ')
+    p++;
+  gint64 now = g_get_real_time ();
+  gint64 dur = 0;
+  gboolean ok = FALSE;
+
+  /* HH:MM alarm */
+  int hh, mm, n = 0;
+  if (sscanf (p, "%d:%d%n", &hh, &mm, &n) == 2 && hh >= 0 && hh < 24 && mm >= 0 && mm < 60 &&
+      (p[n] == '\0' || p[n] == ' '))
+    {
+      GDateTime *nowdt = g_date_time_new_now_local ();
+      GDateTime *at = g_date_time_new_local (g_date_time_get_year (nowdt), g_date_time_get_month (nowdt),
+                                             g_date_time_get_day_of_month (nowdt), hh, mm, 0);
+      gint64 t = g_date_time_to_unix (at) * G_USEC_PER_SEC;
+      if (t <= now)
+        t += (gint64) 24 * 3600 * G_USEC_PER_SEC; /* tomorrow */
+      g_date_time_unref (at);
+      g_date_time_unref (nowdt);
+      dur = t - now;
+      p += n;
+      ok = TRUE;
+    }
+  else
+    {
+      static const struct { const char *u; gint64 mul; } units[] = {
+        { "時間", 3600 }, { "hours", 3600 }, { "hour", 3600 }, { "hr", 3600 }, { "h", 3600 },
+        { "分", 60 }, { "minutes", 60 }, { "minute", 60 }, { "min", 60 }, { "m", 60 },
+        { "秒", 1 }, { "seconds", 1 }, { "second", 1 }, { "sec", 1 }, { "s", 1 },
+      };
+      for (;;)
+        {
+          while (*p == ' ')
+            p++;
+          if (!g_ascii_isdigit (*p) && *p != '.')
+            break;
+          char *e;
+          double v = g_ascii_strtod (p, &e);
+          if (e == p || v < 0)
+            break;
+          const char *q = e;
+          gint64 mul = 60; /* bare number = minutes */
+          gboolean unit = FALSE;
+          /* the unit may follow directly ("5m") or after spaces ("5 minutes") */
+          const char *u0 = e;
+          while (*u0 == ' ')
+            u0++;
+          for (guint i = 0; i < G_N_ELEMENTS (units); i++)
+            if (g_str_has_prefix (u0, units[i].u))
+              {
+                const char *after = u0 + strlen (units[i].u);
+                /* latin units must end the word ("5m" ok, "5mm" no) */
+                if (g_ascii_isalpha (units[i].u[0]) && g_ascii_isalpha (*after))
+                  continue;
+                mul = units[i].mul;
+                q = after;
+                unit = TRUE;
+                break;
+              }
+          if (!unit && *q && *q != ' ')
+            break; /* "5x": not a duration */
+          dur += (gint64) (v * mul * G_USEC_PER_SEC);
+          p = q;
+          ok = TRUE;
+          if (!unit)
+            break; /* a bare number ends the duration */
+        }
+    }
+
+  if (ok && (dur <= 0 || dur > MAX_DURATION))
+    ok = FALSE;
+  if (ok)
+    {
+      while (*p == ' ')
+        p++;
+      *end = now + dur;
+      *total = dur;
+      *label = g_strdup (p);
+    }
+  g_free (norm);
+  return ok;
+}
+
+/* ------------------------------------------------------------ launcher UI */
+
+void
+nut_timer_search (const char *arg, GPtrArray *out)
+{
+  gint64 end, total;
+  char *label = NULL;
+  GIcon *ic = g_themed_icon_new_with_default_fallbacks ("alarm-symbolic");
+
+  if (nut_timer_parse (arg, &end, &total, &label))
+    {
+      char *len = format_length (total);
+      char *clk = format_clock (end);
+      char *title = *label ? g_strdup_printf ("%s のタイマーを開始: %s", len, label)
+                           : g_strdup_printf ("%s のタイマーを開始", len);
+      char *sub = g_strdup_printf ("%s に終了 · Enter: 開始", clk);
+      /* re-parsed on Enter so the end time counts from then, not from typing */
+      char *data = g_strconcat ("new:", arg, NULL);
+      g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0, title, sub, ic, data));
+      g_free (data);
+      g_free (sub);
+      g_free (title);
+      g_free (clk);
+      g_free (len);
+    }
+  else
+    g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0,
+                                          "例: t 5m · t 1h30m 会議 · t 3分 カップ麺 · t 15:30",
+                                          "数字だけなら分 (t 25 = 25分) · 単位: h/時間 m/分 s/秒",
+                                          ic, NULL));
+  g_free (label);
+
+  gint64 now = g_get_real_time ();
+  for (GList *l = timers; l; l = l->next)
+    {
+      Timer *t = l->data;
+      char *rem = nut_timer_format_remaining (t->end - now);
+      char *clk = format_clock (t->end);
+      char *title = g_strdup_printf ("残り %s  %s", rem, t->label ? t->label : "");
+      char *sub = g_strdup_printf ("%s に終了 · Enter: キャンセル", clk);
+      char *data = g_strdup_printf ("cancel:%u", t->id);
+      g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0, title, sub, ic, data));
+      g_free (data);
+      g_free (sub);
+      g_free (title);
+      g_free (clk);
+      g_free (rem);
+    }
+  g_object_unref (ic);
+}
+
+/* Executes a timer result's data. Returns TRUE if something happened. */
+gboolean
+nut_timer_activate (const char *data)
+{
+  if (!data)
+    return FALSE;
+  if (g_str_has_prefix (data, "new:"))
+    {
+      gint64 end, total;
+      char *label = NULL;
+      if (!nut_timer_parse (data + 4, &end, &total, &label))
+        return FALSE;
+      nut_timer_start (end, total, label);
+      g_free (label);
+      return TRUE;
+    }
+  if (g_str_has_prefix (data, "cancel:"))
+    {
+      nut_timer_cancel ((guint) g_ascii_strtoull (data + 7, NULL, 10));
+      return TRUE;
+    }
+  return FALSE;
+}

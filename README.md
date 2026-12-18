@@ -25,9 +25,12 @@ sudo make install          # /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins と /
 | `>コマンド` | シェルコマンド実行(Shift+Enter で端末内) |
 | `?語句` | Web 検索 |
 | `~/` `/` | パス補完(Tab で補完) |
+| `t 5m` `t 1h30m 会議` `t 3分 カップ麺` `t 15:30` | タイマー開始(数字だけなら分)。`t ` だけで実行中の一覧、Enter で取消 |
 | `cb 語句` | クリップボード履歴を検索。Enter でコピー、Shift+Delete で履歴から削除 |
 
 開いているウィンドウも通常の検索結果に出ます(タイトル・WM_CLASS で一致)。Enter でそのウィンドウへ切り替え(別ワークスペースなら移動)。
+
+タイマーは終了時にデスクトップ通知(「5分延長」ボタン付き)と音で知らせます。残り時間はパネルのアイコン横に表示(プロパティで切替)。終了時刻を実時間で管理するのでサスペンドを挟んでも正確で、`~/.local/share/nut-launcher/timers.ini` に保存されるためパネル再起動後も継続します。
 
 クリップボード履歴はメモリ上のみ(最大 200 件、ディスクには保存しない)。パスワードマネージャーが `x-kde-passwordManagerHint` 付きでコピーした内容は記録せず、clipman 等が後から再提供しても SHA-256 で照合して除外します。プロパティで無効化できます。
 
@@ -42,6 +45,7 @@ sudo make install          # /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins と /
 - `src/files.c` ホーム以下の索引をワーカースレッドで構築(隠し・node_modules・vendor 等は除外、15 分で失効)
 - `src/windows.c` EWMH (`_NET_CLIENT_LIST` / `_NET_ACTIVE_WINDOW`) によるウィンドウ一覧と切り替え(libwnck 不使用)
 - `src/clip.c` クリップボード履歴
+- `src/timer.c` タイマー(通知は org.freedesktop.Notifications を GDBus で直接呼び出し)
 - `src/calc.c` 計算式パーサ、`src/match.c` 正規化とスコアリング、`src/history.c` 起動履歴
 
 プラグインは外部プロセス(`X-XFCE-Internal=false`)で動作するため、万一落ちてもパネル本体は巻き込みません。

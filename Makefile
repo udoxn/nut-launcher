@@ -13,7 +13,7 @@ CFLAGS += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -fPIC \
           -D_FORTIFY_SOURCE=2 -fstack-protector-strong
 LDFLAGS += -Wl,-z,relro,-z,now -Wl,--as-needed
 
-CORE_SRC = src/match.c src/calc.c src/history.c src/apps.c src/files.c src/icon.c src/windows.c src/clip.c src/launcher.c
+CORE_SRC = src/match.c src/calc.c src/history.c src/apps.c src/files.c src/icon.c src/windows.c src/clip.c src/timer.c src/launcher.c
 CORE_OBJ = $(CORE_SRC:.c=.o)
 
 all: libnut-launcher.so nut-launcher-test

@@ -15,12 +15,15 @@ typedef struct {
   XfcePanelPlugin *plugin;
   GtkWidget *button;
   GtkWidget *image;
+  GtkWidget *time_label;   /* remaining time of the soonest timer */
+  int panel_size;
   NutLauncher *launcher;
   gboolean xfconf_ok;
 
   char *web_url;
   gboolean file_search;
   gboolean clip_history;
+  gboolean timer_on_panel;
   NutIconColor icon_color;
   int opacity; /* percent */
 
@@ -134,6 +137,7 @@ load_settings (Nut *n)
   n->web_url = g_strdup (DEFAULT_WEB);
   n->file_search = TRUE;
   n->clip_history = TRUE;
+  n->timer_on_panel = TRUE;
   n->opacity = 85;
   gboolean first_run = TRUE;
 
@@ -147,6 +151,7 @@ load_settings (Nut *n)
           n->web_url = g_strdup (xfce_rc_read_entry (rc, "web_url", DEFAULT_WEB));
           n->file_search = xfce_rc_read_bool_entry (rc, "file_search", TRUE);
           n->clip_history = xfce_rc_read_bool_entry (rc, "clip_history", TRUE);
+          n->timer_on_panel = xfce_rc_read_bool_entry (rc, "timer_on_panel", TRUE);
           n->opacity = CLAMP (xfce_rc_read_int_entry (rc, "opacity", 85), 30, 100);
           n->icon_color = CLAMP (xfce_rc_read_int_entry (rc, "icon_color", NUT_ICON_AUTO),
                                  NUT_ICON_AUTO, NUT_ICON_BLACK);
@@ -181,6 +186,7 @@ save_settings (Nut *n)
   xfce_rc_write_entry (rc, "web_url", n->web_url);
   xfce_rc_write_bool_entry (rc, "file_search", n->file_search);
   xfce_rc_write_bool_entry (rc, "clip_history", n->clip_history);
+  xfce_rc_write_bool_entry (rc, "timer_on_panel", n->timer_on_panel);
   xfce_rc_write_int_entry (rc, "icon_color", n->icon_color);
   xfce_rc_write_int_entry (rc, "opacity", n->opacity);
   xfce_rc_write_bool_entry (rc, "initialized", TRUE);
@@ -263,13 +269,44 @@ on_remote_event (XfcePanelPlugin *plugin, const char *name, const GValue *value,
   return TRUE;
 }
 
+/* Called every second while a timer runs, and when timers change. */
+static void
+update_timer_display (gpointer data)
+{
+  Nut *n = data;
+  char *status = nut_timer_status ();
+  gboolean horizontal = xfce_panel_plugin_get_mode (n->plugin) == XFCE_PANEL_PLUGIN_MODE_HORIZONTAL;
+  gboolean show = status && n->timer_on_panel && horizontal;
+
+  if (show)
+    gtk_label_set_text (GTK_LABEL (n->time_label), status);
+  if (gtk_widget_get_visible (n->time_label) != show)
+    {
+      gtk_widget_set_visible (n->time_label, show);
+      /* square button normally, grow sideways while the time is shown */
+      gtk_widget_set_size_request (n->button, show ? -1 : n->panel_size, n->panel_size);
+    }
+
+  char *tip = nut_timer_tooltip ();
+  gtk_widget_set_tooltip_text (n->button, tip ? tip : "Nut Launcher");
+  g_free (tip);
+  g_free (status);
+}
+
 static gboolean
 on_size_changed (XfcePanelPlugin *plugin, int size, Nut *n)
 {
   size /= xfce_panel_plugin_get_nrows (plugin);
-  gtk_widget_set_size_request (n->button, size, size);
+  n->panel_size = size;
+  gtk_widget_set_size_request (n->button, gtk_widget_get_visible (n->time_label) ? -1 : size, size);
   update_panel_icon (n);
   return TRUE;
+}
+
+static void
+on_mode_changed (XfcePanelPlugin *plugin, XfcePanelPluginMode mode, Nut *n)
+{
+  update_timer_display (n);
 }
 
 /* ------------------------------------------------------- settings dialog */
@@ -370,6 +407,13 @@ on_web_changed (GtkEntry *e, Nut *n)
 {
   g_free (n->web_url);
   n->web_url = g_strdup (gtk_entry_get_text (e));
+}
+
+static void
+on_timer_panel_toggled (GtkToggleButton *t, Nut *n)
+{
+  n->timer_on_panel = gtk_toggle_button_get_active (t);
+  update_timer_display (n);
 }
 
 static void
@@ -497,6 +541,11 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   g_signal_connect (clip, "toggled", G_CALLBACK (on_clip_toggled), n);
   gtk_grid_attach (GTK_GRID (grid), clip, 0, 8, 2, 1);
 
+  GtkWidget *tp = gtk_check_button_new_with_label ("タイマーの残り時間をパネルに表示する");
+  gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (tp), n->timer_on_panel);
+  g_signal_connect (tp, "toggled", G_CALLBACK (on_timer_panel_toggled), n);
+  gtk_grid_attach (GTK_GRID (grid), tp, 0, 9, 2, 1);
+
   GtkWidget *help = gtk_label_new (
     "使い方:  ↑↓/Tab で選択・Enter で実行・Alt+数字 で直接実行・Esc で閉じる\n"
     "  >コマンド  シェルコマンドを実行 (Shift+Enter で端末内)\n"
@@ -504,6 +553,7 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
     "  ~/ や /    パス補完 (Tab で補完)\n"
     "  1+2*3      計算 (Enter で結果をコピー)\n"
     "  cb 語句    クリップボード履歴 (Enter でコピー / Shift+Delete で削除)\n"
+    "  t 5m       タイマー (t 1h30m 会議 / t 3分 / t 15:30、t だけで一覧・Enter で取消)\n"
     "  開いているウィンドウも検索結果に表示され、Enter で切り替え\n"
     "  ファイル選択中に Ctrl+Enter で親フォルダを開く");
   gtk_label_set_xalign (GTK_LABEL (help), 0);
@@ -537,6 +587,7 @@ on_free_data (XfcePanelPlugin *plugin, Nut *n)
   nut_launcher_free (n->launcher);
   nut_files_shutdown ();
   nut_clip_shutdown ();
+  nut_timer_shutdown ();
   nut_apps_shutdown ();
   g_free (n->web_url);
   if (n->xfconf_ok)
@@ -572,21 +623,40 @@ construct (XfcePanelPlugin *plugin)
   n->button = xfce_panel_create_button ();
   gtk_widget_set_tooltip_text (n->button, "Nut Launcher");
   n->image = gtk_image_new ();
+  GtkWidget *bbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_widget_set_halign (bbox, GTK_ALIGN_CENTER);
+  n->time_label = gtk_label_new (NULL);
+  {
+    /* tabular digits so the countdown does not jitter */
+    GtkCssProvider *p = gtk_css_provider_new ();
+    gtk_css_provider_load_from_data (p, "label { font-feature-settings: \"tnum\"; }", -1, NULL);
+    gtk_style_context_add_provider (gtk_widget_get_style_context (n->time_label),
+                                    GTK_STYLE_PROVIDER (p), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref (p);
+  }
   g_signal_connect (n->button, "style-updated", G_CALLBACK (on_button_style_updated), n);
-  gtk_container_add (GTK_CONTAINER (n->button), n->image);
+  gtk_box_pack_start (GTK_BOX (bbox), n->image, FALSE, FALSE, 0);
+  gtk_box_pack_start (GTK_BOX (bbox), n->time_label, FALSE, FALSE, 0);
+  gtk_container_add (GTK_CONTAINER (n->button), bbox);
   gtk_container_add (GTK_CONTAINER (plugin), n->button);
   xfce_panel_plugin_add_action_widget (plugin, n->button);
   xfce_panel_plugin_set_small (plugin, TRUE);
   gtk_widget_show_all (n->button);
+  gtk_widget_hide (n->time_label);
   apply_settings (n);
 
   g_signal_connect (n->button, "clicked", G_CALLBACK (on_button_clicked), n);
   g_signal_connect (plugin, "remote-event", G_CALLBACK (on_remote_event), n);
   g_signal_connect (plugin, "size-changed", G_CALLBACK (on_size_changed), n);
+  g_signal_connect (plugin, "mode-changed", G_CALLBACK (on_mode_changed), n);
   g_signal_connect (plugin, "configure-plugin", G_CALLBACK (on_configure), n);
   g_signal_connect (plugin, "about", G_CALLBACK (on_about), n);
   g_signal_connect (plugin, "free-data", G_CALLBACK (on_free_data), n);
   g_signal_connect (plugin, "removed", G_CALLBACK (on_removed), n);
+
+  /* restores timers saved before a panel restart */
+  nut_timer_init (update_timer_display, n);
+  update_timer_display (n);
 
   xfce_panel_plugin_menu_show_configure (plugin);
   xfce_panel_plugin_menu_show_about (plugin);
