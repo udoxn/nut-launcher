@@ -4,3 +4,4 @@
 /po/*.mo
 /po/locale/
 /data/nut-launcher.desktop
+/build/

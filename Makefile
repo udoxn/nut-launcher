@@ -36,6 +36,47 @@ libnut-launcher.so: $(CORE_OBJ) src/plugin.o
 nut-launcher-test: $(CORE_OBJ) src/standalone.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs $(PKGS_CORE)) -lm
 
+# --- tests ------------------------------------------------------------------
+# Unit tests and the fuzzer are built with ASan/UBSan into build/, separate
+# from the release objects.
+
+SAN_CFLAGS = -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer \
+             -fno-sanitize-recover=undefined
+SAN_OBJ    = $(CORE_SRC:src/%.c=build/san/%.o)
+SAN_ENV    = ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1
+
+build/san/%.o: src/%.c src/nut.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN_CFLAGS) $(shell pkg-config --cflags $(PKGS_CORE)) -c $< -o $@
+
+build/test-core: tests/test-core.c $(SAN_OBJ)
+	$(CC) $(CFLAGS) $(SAN_CFLAGS) -Isrc $(shell pkg-config --cflags $(PKGS_CORE)) \
+	  -o $@ $^ $(shell pkg-config --libs $(PKGS_CORE)) -lm
+
+check: build/test-core
+	$(SAN_ENV) build/test-core
+
+# Fuzz the text parsers (calculator, timer, fold/match). With clang this uses
+# libFuzzer; otherwise a small random/mutation driver built with gcc.
+#   make fuzz                      # 60 seconds
+#   make fuzz FUZZ_SECONDS=600
+FUZZ_SECONDS ?= 60
+FUZZ_CC      ?= $(shell command -v clang >/dev/null 2>&1 && echo clang || echo)
+
+build/fuzz-parsers: tests/fuzz-parsers.c $(SAN_OBJ)
+ifeq ($(FUZZ_CC),clang)
+	clang $(CFLAGS) -O1 -fsanitize=fuzzer,address,undefined -Isrc $(shell pkg-config --cflags $(PKGS_CORE)) \
+	  -o $@ tests/fuzz-parsers.c $(CORE_SRC) $(shell pkg-config --libs $(PKGS_CORE)) -lm
+else
+	$(CC) $(CFLAGS) $(SAN_CFLAGS) -DNUT_FUZZ_DRIVER -Isrc $(shell pkg-config --cflags $(PKGS_CORE)) \
+	  -o $@ $^ $(shell pkg-config --libs $(PKGS_CORE)) -lm
+endif
+
+fuzz: build/fuzz-parsers
+	@mkdir -p build/fuzz-corpus
+	$(SAN_ENV) build/fuzz-parsers -max_total_time=$(FUZZ_SECONDS) -max_len=4096 \
+	  build/fuzz-corpus tests/fuzz-seeds
+
 # --- translations -----------------------------------------------------------
 
 po/%.mo: po/%.po
@@ -75,6 +116,6 @@ uninstall:
 	for l in $(LINGUAS); do rm -f $(DESTDIR)$(LOCALEDIR)/$$l/LC_MESSAGES/$(PACKAGE).mo; done
 
 clean:
-	rm -rf src/*.o libnut-launcher.so nut-launcher-test po/*.mo po/locale $(DESKTOP)
+	rm -rf build src/*.o libnut-launcher.so nut-launcher-test po/*.mo po/locale $(DESKTOP)
 
-.PHONY: all install uninstall clean pot update-po
+.PHONY: all install uninstall clean pot update-po check fuzz

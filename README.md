@@ -83,6 +83,16 @@ Kept in memory only (up to 200 entries, never written to disk). Text copied by p
 
 `./nut-launcher-test` runs the popup without the panel; `./nut-launcher-test -q text…` prints search results and timings. To use the translations of the uninstalled build, run it with `NUT_LOCALEDIR=po/locale`.
 
+## Tests
+
+```sh
+make check                    # unit tests, built with AddressSanitizer/UBSan
+make fuzz                     # fuzz the text parsers for 60 s
+make fuzz FUZZ_SECONDS=600
+```
+
+`tests/test-core.c` covers the calculator, timer parsing, text folding/matching and emoji ranking (emoji tests are skipped without `ibus-data`). `tests/fuzz-parsers.c` feeds random input to everything typed text passes through; with `clang` installed it is a libFuzzer target, otherwise a small built-in driver is used. A crashing input is saved as `build/fuzz-crash-*` and can be replayed with `build/fuzz-parsers <file>`.
+
 ## Translations
 
 Translations use gettext. To add a language (for example German):

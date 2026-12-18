@@ -83,6 +83,16 @@ xfce4-panel -r        # インストール済みのものを更新するとき�
 
 `./nut-launcher-test` でパネル無しでポップアップを起動、`./nut-launcher-test -q 語句…` で検索結果と所要時間を表示します。インストール前のビルドで翻訳を使うには `NUT_LOCALEDIR=po/locale` を付けて実行します。
 
+## テスト
+
+```sh
+make check                    # 単体テスト(AddressSanitizer/UBSan 付きでビルド)
+make fuzz                     # 入力の解析処理を60秒間ファジング
+make fuzz FUZZ_SECONDS=600
+```
+
+`tests/test-core.c` は電卓・タイマーの入力解析・文字列の正規化と照合・絵文字の並び順をテストします(`ibus-data` が無い環境では絵文字のテストはスキップ)。`tests/fuzz-parsers.c` は入力文字列が通る処理すべてにランダムな入力を与えます。`clang` があれば libFuzzer を、無ければ内蔵の簡易ドライバを使います。クラッシュした入力は `build/fuzz-crash-*` に保存され、`build/fuzz-parsers <ファイル>` で再現できます。
+
 ## 翻訳
 
 翻訳には gettext を使っています。言語を追加する手順(例: ドイツ語):

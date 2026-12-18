@@ -446,9 +446,19 @@ nut_timer_parse (const char *arg, gint64 *end, gint64 *total, char **label)
               }
           if (!unit && *q && *q != ' ')
             break; /* "5x": not a duration */
+          /* check in floating point: "1e400" or "99999999999h" must not
+           * overflow the conversion to gint64 */
+          if (!(v * mul <= (double) (MAX_DURATION / G_USEC_PER_SEC)))
+            {
+              dur = MAX_DURATION + 1; /* rejected below */
+              ok = TRUE;
+              break;
+            }
           dur += (gint64) (v * mul * G_USEC_PER_SEC);
           p = q;
           ok = TRUE;
+          if (dur > MAX_DURATION)
+            break;
           if (!unit)
             break; /* a bare number ends the duration */
         }

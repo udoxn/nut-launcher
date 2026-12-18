@@ -9,7 +9,10 @@ typedef struct {
   const char *p;
   gboolean err;
   int ops; /* operators / functions seen: a bare number is not a calculation */
+  int depth; /* recursion guard: pasted "((((..." must not overflow the stack */
 } P;
+
+#define MAX_DEPTH 200
 
 static double expr (P *s);
 
@@ -40,8 +43,24 @@ static const struct { const char *name; double (*fn) (double); } funcs[] = {
   { "ceil", ceil }, { "round", round },
 };
 
+static double primary_ (P *s);
+
 static double
 primary (P *s)
+{
+  if (++s->depth > MAX_DEPTH)
+    {
+      s->err = TRUE;
+      s->depth--;
+      return 0;
+    }
+  double v = primary_ (s);
+  s->depth--;
+  return v;
+}
+
+static double
+primary_ (P *s)
 {
   ws (s);
   if (eat (s, "("))
@@ -93,6 +112,8 @@ static double
 power (P *s)
 {
   double v = primary (s);
+  if (s->err)
+    return v;
   if (eat (s, "^") || eat (s, "**"))
     {
       s->ops++;
@@ -104,11 +125,23 @@ power (P *s)
 static double
 unary (P *s)
 {
+  if (s->err)
+    return 0;
+  if (++s->depth > MAX_DEPTH)
+    {
+      s->err = TRUE;
+      s->depth--;
+      return 0;
+    }
+  double v;
   if (eat (s, "-"))
-    return -unary (s);
-  if (eat (s, "+"))
-    return unary (s);
-  return power (s);
+    v = -unary (s);
+  else if (eat (s, "+"))
+    v = unary (s);
+  else
+    v = power (s);
+  s->depth--;
+  return v;
 }
 
 static double
@@ -188,7 +221,7 @@ nut_calc_eval (const char *in, double *out)
     }
 
   gboolean forced = b->str[0] == '=';
-  P s = { forced ? b->str + 1 : b->str, FALSE, 0 };
+  P s = { forced ? b->str + 1 : b->str, FALSE, 0, 0 };
   double v = expr (&s);
   ws (&s);
   gboolean ok = !s.err && *s.p == '\0' && (s.ops > 0 || forced) && !isnan (v);
