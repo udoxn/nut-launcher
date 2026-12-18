@@ -21,6 +21,8 @@ struct _NutLauncher {
   char      *web_tmpl;
   gint64     shown_at;
   gint64     hidden_at;
+  gboolean   popup_open;   /* entry's context menu is up (it takes the focus) */
+  guint      popup_check;
   gboolean   path_mode;
   gboolean   timer_mode;
   guint      timer_tick;   /* live countdown while the timer list is shown */
@@ -759,9 +761,43 @@ on_row_activated (GtkListBox *box, GtkListBoxRow *row, NutLauncher *l)
   activate (l, gtk_list_box_row_get_index (row), mods & gtk_accelerator_get_default_mod_mask ());
 }
 
+/* After the context menu closes, focus normally comes back to us. If the
+ * user dismissed it by clicking another window, hide like a normal focus-out. */
+static gboolean
+check_focus_after_popup (gpointer data)
+{
+  NutLauncher *l = data;
+  l->popup_check = 0;
+  if (!l->popup_open && gtk_widget_get_visible (l->win) && !gtk_window_is_active (GTK_WINDOW (l->win)))
+    nut_launcher_hide (l);
+  return G_SOURCE_REMOVE;
+}
+
+static void
+on_popup_deactivate (GtkMenuShell *menu, NutLauncher *l)
+{
+  l->popup_open = FALSE;
+  if (!l->popup_check)
+    l->popup_check = g_timeout_add (150, check_focus_after_popup, l);
+}
+
+/* Right-click menu on the entry: its grab steals keyboard focus from the
+ * window, which must not close the launcher. */
+static void
+on_populate_popup (GtkEntry *entry, GtkWidget *popup, NutLauncher *l)
+{
+  if (!GTK_IS_MENU (popup))
+    return;
+  l->popup_open = TRUE;
+  g_signal_connect (popup, "deactivate", G_CALLBACK (on_popup_deactivate), l);
+}
+
 static gboolean
 on_focus_out (GtkWidget *w, GdkEventFocus *ev, NutLauncher *l)
 {
+  if (l->popup_open)
+    return FALSE;
+
   /* The hotkey daemon may briefly hold focus right after we appear */
   if (g_get_monotonic_time () - l->shown_at < 250 * 1000)
     {
@@ -932,6 +968,7 @@ nut_launcher_new (void)
   gtk_box_pack_start (GTK_BOX (frame), l->list, FALSE, FALSE, 0);
 
   g_signal_connect (l->entry, "changed", G_CALLBACK (on_changed), l);
+  g_signal_connect (l->entry, "populate-popup", G_CALLBACK (on_populate_popup), l);
   g_signal_connect (l->win, "key-press-event", G_CALLBACK (on_key), l);
   g_signal_connect (l->win, "focus-out-event", G_CALLBACK (on_focus_out), l);
   g_signal_connect (l->win, "delete-event", G_CALLBACK (on_delete), l);
@@ -963,6 +1000,8 @@ nut_launcher_free (NutLauncher *l)
     return;
   if (l->timer_tick)
     g_source_remove (l->timer_tick);
+  if (l->popup_check)
+    g_source_remove (l->popup_check);
   g_signal_handlers_disconnect_by_data (gtk_widget_get_screen (l->win), l);
   gtk_widget_destroy (l->win);
   if (l->results)
