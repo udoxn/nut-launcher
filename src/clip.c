@@ -183,12 +183,15 @@ age_text (gint64 t)
 {
   gint64 s = (g_get_real_time () - t) / G_USEC_PER_SEC;
   if (s < 60)
-    return g_strdup ("たった今");
+    return g_strdup (_("just now"));
   if (s < 3600)
-    return g_strdup_printf ("%" G_GINT64_FORMAT " 分前", s / 60);
+    return g_strdup_printf (g_dngettext (GETTEXT_PACKAGE, "%d minute ago", "%d minutes ago", s / 60),
+                            (int) (s / 60));
   if (s < 86400)
-    return g_strdup_printf ("%" G_GINT64_FORMAT " 時間前", s / 3600);
-  return g_strdup_printf ("%" G_GINT64_FORMAT " 日前", s / 86400);
+    return g_strdup_printf (g_dngettext (GETTEXT_PACKAGE, "%d hour ago", "%d hours ago", s / 3600),
+                            (int) (s / 3600));
+  return g_strdup_printf (g_dngettext (GETTEXT_PACKAGE, "%d day ago", "%d days ago", s / 86400),
+                          (int) (s / 86400));
 }
 
 /* one-line preview: whitespace runs collapsed, limited length */
@@ -240,7 +243,12 @@ nut_clip_search (const char *needle, GPtrArray *out, int max)
       char *title = preview (c->text);
       glong len = g_utf8_strlen (c->text, -1);
       char *age = age_text (c->time);
-      char *sub = g_strdup_printf ("%s · %ld 文字 · Enter: コピー / Shift+Delete: 履歴から削除", age, len);
+      /* TRANSLATORS: "<age> · <n> characters · key hints" */
+      char *sub = g_strdup_printf (g_dngettext (GETTEXT_PACKAGE,
+                                                "%s · %ld character · Enter: copy / Shift+Delete: remove from history",
+                                                "%s · %ld characters · Enter: copy / Shift+Delete: remove from history",
+                                                len),
+                                   age, len);
       g_ptr_array_add (out, nut_result_new (NUT_KIND_CLIP, s, title, sub, ic, c->text));
       g_free (sub);
       g_free (age);

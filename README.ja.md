@@ -1,0 +1,94 @@
+# Nut Launcher
+
+[English](README.md) | 日本語
+
+Xfce パネル用の Spotlight 風ランチャーです。ショートカットを押すと画面中央に検索ボックスが現れ、アプリの起動、ウィンドウの切り替え、ファイルを開く、計算、コマンド実行、クリップボード履歴、タイマーをまとめて扱えます。
+
+C と GTK 3 で書かれた xfce4-panel プラグインです。Xfce 以外の実行時依存はなく、別プロセスで動作するため、万一落ちてもパネル本体は巻き込みません。
+
+- 対象: X11 上の Xfce 4.20(Debian 13 で開発)
+- 言語: 英語・日本語(システムの言語設定に従います)
+
+## ビルドとインストール
+
+ビルドに必要なパッケージ(Debian / Ubuntu):
+
+```sh
+sudo apt install build-essential pkgconf gettext \
+  libxfce4panel-2.0-dev libxfce4util-dev libxfconf-0-dev libgtk-3-dev libx11-dev
+```
+
+```sh
+make
+sudo make install
+xfce4-panel -r        # インストール済みのものを更新するときのみ
+```
+
+パネルを右クリック →「パネル」→「新しいアイテムを追加」→「**Nut Launcher**」。
+
+初回追加時に **Super+Space** がショートカットとして登録されます(既に使われていれば登録しません)。変更はプラグインの「プロパティ」から行えます。パネルアイコンの色(自動 / 白 / 黒)、背景の不透明度、Web 検索エンジンなどもここで設定できます。
+
+アンインストールは、パネルからアイテムを削除(ショートカットも削除されます)してから `sudo make uninstall` を実行します。
+
+## 使い方
+
+ランチャーで `?` と入力するとコマンドの一覧が出ます。一覧の行で Enter を押すと、そのコマンドが入力欄に入ります。
+
+| 入力 | 動作 |
+|---|---|
+| 文字列 | アプリ、開いているウィンドウ、ホーム内のファイル、システム操作(ロック・サスペンド・ログアウト) |
+| `1+2*3`, `sqrt(2)`, `=pi` | 計算。Enter で結果をコピー |
+| `example.com` | URL を開く |
+| `>コマンド` | シェルコマンドを実行(Shift+Enter で端末内で実行) |
+| `?語句` | Web 検索 |
+| `~/`, `/` | パスを開く(Tab で補完) |
+| `t 5m`, `t 1h30m 会議`, `t 3分 カップ麺`, `t 15:30` | タイマー開始。数字だけなら分。`t ` だけで実行中の一覧、Enter で取消 |
+| `cb 語句` | クリップボード履歴を検索。Enter でコピー、Shift+Delete で履歴から削除 |
+
+キー: ↑↓ / Tab / Ctrl+N,P で選択、Enter で実行、Alt+1〜9 で直接実行、Ctrl+Enter でファイルのあるフォルダを開く、Esc で閉じる。
+
+よく起動するアプリほど上位に来ます(`~/.local/share/nut-launcher/usage.ini`)。アプリ名は日本語名でも英語名でも一致し、ひらがなとカタカナは同一視します。
+
+### ウィンドウ
+
+開いているウィンドウも通常の検索結果に出ます(タイトルと WM_CLASS で一致)。Enter でそのウィンドウを前面に出し、別のワークスペースにあれば移動します。
+
+### タイマー
+
+終了するとデスクトップ通知(「5分延長」ボタン付き)と音で知らせます。残り時間はパネルのアイコン横に表示されます(オフにもできます)。終了時刻を実時間で管理するのでサスペンドを挟んでも正確で、`~/.local/share/nut-launcher/timers.ini` に保存されるためパネルを再起動しても続きます。
+
+### クリップボード履歴
+
+メモリ上のみで保持します(最大 200 件、ディスクには保存しません)。パスワードマネージャーが `x-kde-passwordManagerHint` を付けてコピーした内容は、clipman などのクリップボードマネージャーが後から再提供した場合も含めて記録しません。プロパティで無効にできます。
+
+## ソース構成
+
+- `src/plugin.c` パネルボタン・設定ダイアログ・ショートカット登録(xfconf `xfce4-keyboard-shortcuts` に `xfce4-panel --plugin-event=nut-launcher:popup:bool:true` を登録)
+- `src/launcher.c` ポップアップ画面
+- `src/apps.c` `.desktop` アプリのキャッシュ(変更時のみ再構築)
+- `src/files.c` ホームフォルダの索引をワーカースレッドで構築(隠しフォルダ・`node_modules`・`vendor` などは除外)
+- `src/windows.c` EWMH によるウィンドウ一覧と切り替え(Xlib のみ使用)
+- `src/clip.c` クリップボード履歴
+- `src/timer.c` タイマー(通知は org.freedesktop.Notifications を GDBus で呼び出し)
+- `src/calc.c` 計算式パーサ、`src/match.c` 文字列の正規化とスコアリング、`src/history.c` 起動回数
+- `po/` 翻訳
+
+`./nut-launcher-test` でパネル無しでポップアップを起動、`./nut-launcher-test -q 語句…` で検索結果と所要時間を表示します。インストール前のビルドで翻訳を使うには `NUT_LOCALEDIR=po/locale` を付けて実行します。
+
+## 翻訳
+
+翻訳には gettext を使っています。言語を追加する手順(例: ドイツ語):
+
+```sh
+make pot                                 # ソースから po/nut-launcher.pot を生成
+msginit -i po/nut-launcher.pot -l de -o po/de.po
+echo de >> po/LINGUAS
+```
+
+ソースの文言を変更したら、`make update-po` ですべての `.po` を更新します。
+
+## ライセンス
+
+GPL-2.0-or-later。詳細は [LICENSE](LICENSE) を参照してください。
+
+Spotlight は Apple Inc. の商標です。本プロジェクトは Apple Inc. とは関係がなく、承認や支援を受けたものでもありません。

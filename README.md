@@ -1,60 +1,94 @@
 # Nut Launcher
 
-Xfce 4.20 用の Spotlight 風ランチャー(xfce4-panel プラグイン)。C + GTK3 製で、追加ランタイム依存なし。
+English | [日本語](README.ja.md)
 
-## ビルド / インストール
+A Spotlight-like launcher for the Xfce panel. Press a shortcut and a search box appears in the middle of the screen: launch apps, switch windows, open files, calculate, run commands, keep a clipboard history and set timers.
+
+Written in C with GTK 3 as an xfce4-panel plugin. It has no runtime dependencies beyond Xfce itself, and runs as a separate process, so it cannot take the panel down with it.
+
+- Target: Xfce 4.20 on X11 (developed on Debian 13)
+- Languages: English, Japanese (follows the system locale)
+
+## Build and install
+
+Build dependencies (Debian / Ubuntu):
+
+```sh
+sudo apt install build-essential pkgconf gettext \
+  libxfce4panel-2.0-dev libxfce4util-dev libxfconf-0-dev libgtk-3-dev libx11-dev
+```
 
 ```sh
 make
-sudo make install          # /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins と /usr/share/xfce4/panel/plugins に配置
+sudo make install
+xfce4-panel -r        # only needed when updating an installed version
 ```
 
-パネルを右クリック →「パネル」→「新しいアイテムを追加」→「Nut Launcher」。
-初回追加時に `Super+Space` が自動登録されます(既に使われていれば登録しません)。変更はプラグインの「プロパティ」から。
-パネルアイコンの色(自動 / 白 / 黒)と背景の不透明度(30〜100%、既定 85%)もプロパティで変更できます。
+Then right-click the panel → Panel → Add New Items… → **Nut Launcher**.
 
-アンインストール: パネルからアイテムを削除(ショートカットも削除されます)→ `sudo make uninstall`
+When the plugin is first added it registers **Super+Space** as its shortcut (unless that key is already taken). Change it in the plugin's Properties, together with the panel icon color (automatic / white / black), background opacity, web search engine, and more.
 
-## 使い方
+To uninstall, remove the item from the panel (this also removes the shortcut), then run `sudo make uninstall`.
 
-| 入力 | 動作 |
+## Usage
+
+Type `?` in the launcher to see every command. Pressing Enter on a help row puts that command into the search box.
+
+| Input | Action |
 |---|---|
-| `?` / `help` | コマンド一覧(ヘルプ)。行で Enter するとそのコマンドが入力欄に入る |
-| 文字列 | アプリ(日本語名・英語名・キーワード・ひらがな/カタカナ同一視)、ホーム内ファイル、システム操作 |
-| `1+2*3`, `sqrt(2)`, `=pi` | 計算。Enter で結果をクリップボードへ |
-| `example.com` | URL を開く |
-| `>コマンド` | シェルコマンド実行(Shift+Enter で端末内) |
-| `?語句` | Web 検索 |
-| `~/` `/` | パス補完(Tab で補完) |
-| `t 5m` `t 1h30m 会議` `t 3分 カップ麺` `t 15:30` | タイマー開始(数字だけなら分)。`t ` だけで実行中の一覧、Enter で取消 |
-| `cb 語句` | クリップボード履歴を検索。Enter でコピー、Shift+Delete で履歴から削除 |
+| any text | Applications, open windows, files in your home folder, system actions (lock, suspend, log out) |
+| `1+2*3`, `sqrt(2)`, `=pi` | Calculator. Enter copies the result |
+| `example.com` | Open the URL |
+| `>command` | Run a shell command (Shift+Enter runs it in a terminal) |
+| `?text` | Web search |
+| `~/`, `/` | Open a path (Tab completes) |
+| `t 5m`, `t 1h30m meeting`, `t 15:30` | Start a timer. A bare number means minutes. `t ` alone lists running timers; Enter cancels one |
+| `cb text` | Search the clipboard history. Enter copies, Shift+Delete removes the entry |
 
-開いているウィンドウも通常の検索結果に出ます(タイトル・WM_CLASS で一致)。Enter でそのウィンドウへ切り替え(別ワークスペースなら移動)。
+Keys: ↑↓ / Tab / Ctrl+N,P to select, Enter to run, Alt+1–9 to run a row directly, Ctrl+Enter to open a file's folder, Esc to close.
 
-タイマーは終了時にデスクトップ通知(「5分延長」ボタン付き)と音で知らせます。残り時間はパネルのアイコン横に表示(プロパティで切替)。終了時刻を実時間で管理するのでサスペンドを挟んでも正確で、`~/.local/share/nut-launcher/timers.ini` に保存されるためパネル再起動後も継続します。
+Applications you launch often move up the list (`~/.local/share/nut-launcher/usage.ini`). App names match in the system language and in English; for Japanese, hiragana and katakana are treated alike.
 
-クリップボード履歴はメモリ上のみ(最大 200 件、ディスクには保存しない)。パスワードマネージャーが `x-kde-passwordManagerHint` 付きでコピーした内容は記録せず、clipman 等が後から再提供しても SHA-256 で照合して除外します。プロパティで無効化できます。
+### Windows
 
-キー: ↑↓ / Tab / Ctrl+N,P で選択、Enter 実行、Alt+1〜9 直接実行、Ctrl+Enter 親フォルダを開く、Esc 閉じる。
-よく起動するアプリほど上位に来ます(`~/.local/share/nut-launcher/usage.ini`)。
+Open windows appear in normal results (matched by title and WM_CLASS). Enter brings the window to the front, switching workspace if needed.
 
-## 構成
+### Timers
 
-- `src/plugin.c` パネルボタン・設定ダイアログ・ホットキー登録(xfconf `xfce4-keyboard-shortcuts` に `xfce4-panel --plugin-event=nut-launcher:popup:bool:true` を登録)
-- `src/launcher.c` ポップアップ UI
-- `src/apps.c` `.desktop` キャッシュ(GAppInfoMonitor で変更時のみ再構築)
-- `src/files.c` ホーム以下の索引をワーカースレッドで構築(隠し・node_modules・vendor 等は除外、15 分で失効)
-- `src/windows.c` EWMH (`_NET_CLIENT_LIST` / `_NET_ACTIVE_WINDOW`) によるウィンドウ一覧と切り替え(libwnck 不使用)
-- `src/clip.c` クリップボード履歴
-- `src/timer.c` タイマー(通知は org.freedesktop.Notifications を GDBus で直接呼び出し)
-- `src/calc.c` 計算式パーサ、`src/match.c` 正規化とスコアリング、`src/history.c` 起動履歴
+When a timer ends you get a desktop notification with a "Snooze 5 min" button, and a sound. The remaining time is shown next to the panel icon (can be turned off). End times are wall-clock based, so timers stay correct across suspend, and they are saved to `~/.local/share/nut-launcher/timers.ini` so they survive panel restarts.
 
-プラグインは外部プロセス(`X-XFCE-Internal=false`)で動作するため、万一落ちてもパネル本体は巻き込みません。
+### Clipboard history
 
-`./nut-launcher-test` でパネル無しで UI を起動、`./nut-launcher-test -q 語句...` で検索結果と所要時間を表示します。
+Kept in memory only (up to 200 entries, never written to disk). Text copied by password managers (marked with `x-kde-passwordManagerHint`) is never recorded, even when a clipboard manager such as clipman offers it again later. Can be turned off in Properties.
 
-## ライセンス
+## Source layout
 
-GPL-2.0-or-later。詳細は [LICENSE](LICENSE) を参照してください。
+- `src/plugin.c` panel button, properties dialog, shortcut registration (an entry in xfconf `xfce4-keyboard-shortcuts` that runs `xfce4-panel --plugin-event=nut-launcher:popup:bool:true`)
+- `src/launcher.c` popup window
+- `src/apps.c` cached `.desktop` applications (rebuilt only when they change)
+- `src/files.c` index of the home folder, built on a worker thread (skips hidden folders, `node_modules`, `vendor`, …)
+- `src/windows.c` window list and switching via EWMH, plain Xlib
+- `src/clip.c` clipboard history
+- `src/timer.c` timers (notifications via org.freedesktop.Notifications over GDBus)
+- `src/calc.c` expression parser, `src/match.c` text normalization and scoring, `src/history.c` launch counts
+- `po/` translations
 
-Spotlight は Apple Inc. の商標です。本プロジェクトは Apple Inc. とは関係がなく、承認や支援を受けたものでもありません。
+`./nut-launcher-test` runs the popup without the panel; `./nut-launcher-test -q text…` prints search results and timings. To use the translations of the uninstalled build, run it with `NUT_LOCALEDIR=po/locale`.
+
+## Translations
+
+Translations use gettext. To add a language (for example German):
+
+```sh
+make pot                                 # po/nut-launcher.pot from the sources
+msginit -i po/nut-launcher.pot -l de -o po/de.po
+echo de >> po/LINGUAS
+```
+
+After changing strings in the source, `make update-po` refreshes every `.po` file.
+
+## License
+
+GPL-2.0-or-later. See [LICENSE](LICENSE).
+
+Spotlight is a trademark of Apple Inc. This project is not affiliated with, endorsed by, or sponsored by Apple Inc.

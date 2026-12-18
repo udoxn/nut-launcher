@@ -92,12 +92,15 @@ format_length (gint64 usec)
   gint64 s = usec / G_USEC_PER_SEC;
   GString *g = g_string_new (NULL);
   if (s >= 3600)
-    g_string_append_printf (g, "%" G_GINT64_FORMAT "時間", s / 3600);
+    /* TRANSLATORS: hours part of a duration like "1h 30m"; keep the trailing space if your language uses one */
+    g_string_append_printf (g, _("%dh "), (int) (s / 3600));
   if (s % 3600 >= 60)
-    g_string_append_printf (g, "%d分", (int) (s % 3600 / 60));
+    /* TRANSLATORS: minutes part of a duration like "1h 30m" */
+    g_string_append_printf (g, _("%dm "), (int) (s % 3600 / 60));
   if (s % 60 || s == 0)
-    g_string_append_printf (g, "%d秒", (int) (s % 60));
-  return g_string_free (g, FALSE);
+    /* TRANSLATORS: seconds part of a duration like "2m 30s" */
+    g_string_append_printf (g, _("%ds "), (int) (s % 60));
+  return g_strchomp (g_string_free (g, FALSE));
 }
 
 static char *
@@ -153,7 +156,7 @@ notify (const char *summary, const char *body, const char *label, gboolean snooz
   if (snooze)
     {
       g_variant_builder_add (&actions, "s", "snooze");
-      g_variant_builder_add (&actions, "s", "5分延長");
+      g_variant_builder_add (&actions, "s", _("Snooze 5 min"));
     }
   g_variant_builder_init (&hints, G_VARIANT_TYPE ("a{sv}"));
   g_variant_builder_add (&hints, "{sv}", "urgency", g_variant_new_byte (2)); /* critical: stays */
@@ -189,9 +192,10 @@ fire (Timer *t, gboolean late)
 {
   char *len = format_length (t->total);
   char *summary = t->label && *t->label ? g_strdup_printf ("⏰ %s", t->label)
-                                        : g_strdup ("⏰ タイマー終了");
-  char *body = late ? g_strdup_printf ("%sのタイマーが停止中に終了していました", len)
-                    : g_strdup_printf ("%sのタイマーが終了しました", len);
+                                        : g_strdup_printf ("⏰ %s", _("Timer finished"));
+  /* TRANSLATORS: %s is a duration such as "5m" */
+  char *body = late ? g_strdup_printf (_("The %s timer finished while the panel was not running"), len)
+                    : g_strdup_printf (_("The %s timer has finished"), len);
   notify (summary, body, t->label, TRUE);
   play_sound ();
   g_free (body);
@@ -354,14 +358,16 @@ nut_timer_tooltip (void)
 {
   if (!timers)
     return NULL;
-  GString *s = g_string_new ("タイマー");
+  GString *s = g_string_new (_("Timers"));
   gint64 now = g_get_real_time ();
   for (GList *l = timers; l; l = l->next)
     {
       Timer *t = l->data;
       char *rem = nut_timer_format_remaining (t->end - now);
       char *clk = format_clock (t->end);
-      g_string_append_printf (s, "\n%s  残り %s (%s)", t->label ? t->label : "タイマー", rem, clk);
+      g_string_append_c (s, '\n');
+      /* TRANSLATORS: tooltip line: "<label>  <remaining> left (ends <clock>)" */
+      g_string_append_printf (s, _("%s  %s left (%s)"), t->label ? t->label : _("Timer"), rem, clk);
       g_free (clk);
       g_free (rem);
     }
@@ -473,9 +479,9 @@ nut_timer_search (const char *arg, GPtrArray *out)
     {
       char *len = format_length (total);
       char *clk = format_clock (end);
-      char *title = *label ? g_strdup_printf ("%s のタイマーを開始: %s", len, label)
-                           : g_strdup_printf ("%s のタイマーを開始", len);
-      char *sub = g_strdup_printf ("%s に終了 · Enter: 開始", clk);
+      char *title = *label ? g_strdup_printf (_("Start a %s timer: %s"), len, label)
+                           : g_strdup_printf (_("Start a %s timer"), len);
+      char *sub = g_strdup_printf (_("Ends at %s · Enter: start"), clk);
       /* re-parsed on Enter so the end time counts from then, not from typing */
       char *data = g_strconcat ("new:", arg, NULL);
       g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0, title, sub, ic, data));
@@ -487,8 +493,8 @@ nut_timer_search (const char *arg, GPtrArray *out)
     }
   else
     g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0,
-                                          "例: t 5m · t 1h30m 会議 · t 3分 カップ麺 · t 15:30",
-                                          "数字だけなら分 (t 25 = 25分) · 単位: h/時間 m/分 s/秒",
+                                          _("Examples: t 5m · t 1h30m meeting · t 3min tea · t 15:30"),
+                                          _("A bare number means minutes (t 25 = 25 min) · Units: h m s"),
                                           ic, NULL));
   g_free (label);
 
@@ -498,8 +504,8 @@ nut_timer_search (const char *arg, GPtrArray *out)
       Timer *t = l->data;
       char *rem = nut_timer_format_remaining (t->end - now);
       char *clk = format_clock (t->end);
-      char *title = g_strdup_printf ("残り %s  %s", rem, t->label ? t->label : "");
-      char *sub = g_strdup_printf ("%s に終了 · Enter: キャンセル", clk);
+      char *title = g_strdup_printf (_("%s left  %s"), rem, t->label ? t->label : "");
+      char *sub = g_strdup_printf (_("Ends at %s · Enter: cancel"), clk);
       char *data = g_strdup_printf ("cancel:%u", t->id);
       g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0, title, sub, ic, data));
       g_free (data);

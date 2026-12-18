@@ -1,3 +1,6 @@
 *.o
 *.so
 /nut-launcher-test
+/po/*.mo
+/po/locale/
+/data/nut-launcher.desktop

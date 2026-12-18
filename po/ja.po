@@ -1,0 +1,421 @@
+# Japanese translation for nut-launcher.
+# This file is distributed under the same license as the nut-launcher package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: nut-launcher\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-18 19:16+0900\n"
+"PO-Revision-Date: 2026-12-18 19:00+0900\n"
+"Last-Translator: udoxn\n"
+"Language-Team: Japanese\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: src/clip.c:186
+msgid "just now"
+msgstr "たった今"
+
+#: src/clip.c:188
+#, c-format
+msgid "%d minute ago"
+msgid_plural "%d minutes ago"
+msgstr[0] "%d 分前"
+
+#: src/clip.c:191
+#, c-format
+msgid "%d hour ago"
+msgid_plural "%d hours ago"
+msgstr[0] "%d 時間前"
+
+#: src/clip.c:193
+#, c-format
+msgid "%d day ago"
+msgid_plural "%d days ago"
+msgstr[0] "%d 日前"
+
+#: src/clip.c:248
+#, c-format
+msgid "%s · %ld character · Enter: copy / Shift+Delete: remove from history"
+msgid_plural ""
+"%s · %ld characters · Enter: copy / Shift+Delete: remove from history"
+msgstr[0] "%s · %ld 文字 · Enter: コピー / Shift+Delete: 履歴から削除"
+
+#: src/launcher.c:54
+msgid "Calculator"
+msgstr "計算"
+
+#: src/launcher.c:55
+msgid "Application"
+msgstr "アプリ"
+
+#: src/launcher.c:56
+msgid "System"
+msgstr "システム"
+
+#: src/launcher.c:57
+msgid "URL"
+msgstr "URL"
+
+#: src/launcher.c:58
+msgid "File"
+msgstr "ファイル"
+
+#: src/launcher.c:59
+msgid "Folder"
+msgstr "フォルダ"
+
+#: src/launcher.c:60
+msgid "Command"
+msgstr "コマンド"
+
+#: src/launcher.c:61
+msgid "Web"
+msgstr "Web"
+
+#: src/launcher.c:62
+msgid "Window"
+msgstr "ウィンドウ"
+
+#: src/launcher.c:63
+msgid "Clipboard"
+msgstr "クリップボード"
+
+#: src/launcher.c:64 src/timer.c:370
+msgid "Timer"
+msgstr "タイマー"
+
+#: src/launcher.c:65
+msgid "Help"
+msgstr "ヘルプ"
+
+#: src/launcher.c:110
+msgid "Lock Screen"
+msgstr "画面をロック"
+
+#: src/launcher.c:111
+msgid "Suspend"
+msgstr "サスペンド"
+
+#: src/launcher.c:112
+msgid "Log Out / Restart / Shut Down…"
+msgstr "ログアウト / 再起動 / シャットダウン…"
+
+#: src/launcher.c:167
+#, c-format
+msgid "Search the web for “%s”"
+msgstr "「%s」を Web で検索"
+
+#: src/launcher.c:195
+msgid "Enter: run / Shift+Enter: run in a terminal"
+msgstr "Enter: 実行 / Shift+Enter: 端末で実行"
+
+#: src/launcher.c:231
+msgid "Clipboard history is disabled (enable it in Properties)"
+msgstr "クリップボード履歴は無効です (プロパティで有効化)"
+
+#: src/launcher.c:232
+msgid "No matching history"
+msgstr "一致する履歴はありません"
+
+#: src/launcher.c:233
+msgid "No history yet"
+msgstr "履歴はまだありません"
+
+#: src/launcher.c:245
+msgid "search terms  Apps, windows, files, URLs"
+msgstr "検索語  アプリ・ウィンドウ・ファイル・URL"
+
+#: src/launcher.c:246
+msgid "Just type. Enter on an open window switches to it"
+msgstr "そのまま入力。開いているウィンドウは Enter で切り替え"
+
+#: src/launcher.c:247
+msgid "t 5m  Timer"
+msgstr "t 5m  タイマー"
+
+#: src/launcher.c:248
+msgid "t 1h30m meeting · t 15:30 · t 25 = 25 min · “t ” lists timers"
+msgstr ""
+"t 1h30m 会議 / t 3分 カップ麺 / t 15:30 / t 25 (分)。t だけで一覧・Enter で取"
+"消"
+
+#: src/launcher.c:250
+msgid "cb text  Clipboard history"
+msgstr "cb 語句  クリップボード履歴"
+
+#: src/launcher.c:251
+msgid "Enter copies / Shift+Delete removes from history"
+msgstr "Enter でコピー / Shift+Delete で履歴から削除"
+
+#: src/launcher.c:252
+msgid "1+2*3  Calculator"
+msgstr "1+2*3  計算"
+
+#: src/launcher.c:253
+msgid "sqrt(2), 2^10, =pi (= forces it) · Enter copies the result"
+msgstr ""
+"sqrt(2) や 2^10 も可。=pi のように = で計算を強制。Enter で結果をコピー"
+
+#: src/launcher.c:255
+msgid ">command  Run a shell command"
+msgstr ">コマンド  シェルコマンドを実行"
+
+#: src/launcher.c:256
+msgid "Enter runs / Shift+Enter runs in a terminal"
+msgstr "Enter で実行 / Shift+Enter で端末内で実行"
+
+#: src/launcher.c:257
+msgid "~/ or /  Open a path"
+msgstr "~/ や /  パスを開く"
+
+#: src/launcher.c:258
+msgid "Tab completes / Ctrl+Enter opens the parent folder"
+msgstr "Tab で補完 / Ctrl+Enter で親フォルダを開く"
+
+#: src/launcher.c:259
+msgid "?text  Web search"
+msgstr "?語句  Web 検索"
+
+#: src/launcher.c:260
+msgid "Engine is set in Properties · URLs like example.com open directly"
+msgstr ""
+"検索エンジンはプロパティで変更可。example.com のような URL はそのまま開く"
+
+#: src/launcher.c:262
+msgid "Keys"
+msgstr "キー操作"
+
+#: src/launcher.c:263
+msgid "↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"
+msgstr ""
+"↑↓ / Tab / Ctrl+N,P で選択 · Enter で実行 · Alt+1〜9 で直接実行 · Esc で閉じ"
+"る"
+
+#: src/launcher.c:304
+msgid "Enter: copy to clipboard"
+msgstr "Enter: クリップボードにコピー"
+
+#: src/launcher.c:314
+msgid "Open in browser"
+msgstr "ブラウザで開く"
+
+#: src/launcher.c:910
+msgid "Search  ( ? for help )"
+msgstr "検索  ( ? でヘルプ )"
+
+#: src/plugin.c:105
+#, c-format
+msgid "the command “%s”"
+msgstr "コマンド「%s」"
+
+#: src/plugin.c:111
+#, c-format
+msgid "the window action “%s”"
+msgstr "ウィンドウ操作「%s」"
+
+#: src/plugin.c:330
+msgid "(none)"
+msgstr "(未設定)"
+
+#: src/plugin.c:366
+msgid "Shortcut removed"
+msgstr "ショートカットを解除しました"
+
+#. TRANSLATORS: "<Super>space is already assigned to the command “foo”"
+#: src/plugin.c:376
+#, c-format
+msgid "%s is already assigned to %s"
+msgstr "%s は既に %s に割り当てられています"
+
+#: src/plugin.c:384
+msgid "Shortcut set"
+msgstr "設定しました"
+
+#: src/plugin.c:387
+msgid "Failed to set the shortcut"
+msgstr "設定に失敗しました"
+
+#: src/plugin.c:401
+msgid "Could not grab the keyboard"
+msgstr "キーボードを取得できませんでした"
+
+#: src/plugin.c:405
+msgid "Press a key… (Esc: cancel / BackSpace: clear)"
+msgstr "キーを押してください… (Esc: 取消 / BackSpace: 解除)"
+
+#: src/plugin.c:484
+msgid "Nut Launcher Properties"
+msgstr "Nut Launcher の設定"
+
+#: src/plugin.c:487
+msgid "_Close"
+msgstr "閉じる(_C)"
+
+#: src/plugin.c:497
+msgid "Shortcut:"
+msgstr "ショートカット:"
+
+#: src/plugin.c:505
+msgid "Cannot connect to xfconf"
+msgstr "xfconf に接続できません"
+
+#: src/plugin.c:510
+msgid "Web search URL:"
+msgstr "Web 検索 URL:"
+
+#: src/plugin.c:514
+#, no-c-format
+msgid "%s is replaced with the search terms"
+msgstr "%s が検索語に置き換えられます"
+
+#: src/plugin.c:519
+msgid "Panel icon color:"
+msgstr "パネルアイコンの色:"
+
+#: src/plugin.c:521
+msgid "Automatic (panel text color)"
+msgstr "自動 (パネルの文字色)"
+
+#: src/plugin.c:522
+msgid "White"
+msgstr "白"
+
+#: src/plugin.c:523
+msgid "Black"
+msgstr "黒"
+
+#: src/plugin.c:528
+msgid "Background opacity:"
+msgstr "背景の不透明度:"
+
+#: src/plugin.c:534
+#, no-c-format
+msgid ""
+"100% is fully opaque. Only has an effect while a compositor (e.g. picom) is "
+"running"
+msgstr "100% で透過なし。コンポジタ (picom など) が動作しているときのみ有効"
+
+#: src/plugin.c:538
+msgid "Search files in the home folder"
+msgstr "ホームフォルダ内のファイルを検索する"
+
+#: src/plugin.c:543
+msgid "Record clipboard history (kept in memory only, cleared on logout)"
+msgstr "クリップボード履歴を記録する (メモリ上のみ・ログアウトで消去)"
+
+#: src/plugin.c:545
+msgid "Text copied by password managers is never recorded"
+msgstr "パスワードマネージャーがコピーした内容は記録しません"
+
+#: src/plugin.c:549
+msgid "Show the timer countdown on the panel"
+msgstr "タイマーの残り時間をパネルに表示する"
+
+#: src/plugin.c:555
+msgid "Type ? in the launcher to see all commands."
+msgstr "ランチャーで ? と入力するとコマンドの一覧が表示されます。"
+
+#: src/plugin.c:570
+msgid "A Spotlight-like application launcher"
+msgstr "Spotlight 風のアプリランチャー"
+
+#. TRANSLATORS: hours part of a duration like "1h 30m"; keep the trailing space if your language uses one
+#: src/timer.c:96
+#, c-format
+msgid "%dh "
+msgstr "%d時間"
+
+#. TRANSLATORS: minutes part of a duration like "1h 30m"
+#: src/timer.c:99
+#, c-format
+msgid "%dm "
+msgstr "%d分"
+
+#. TRANSLATORS: seconds part of a duration like "2m 30s"
+#: src/timer.c:102
+#, c-format
+msgid "%ds "
+msgstr "%d秒"
+
+#: src/timer.c:159
+msgid "Snooze 5 min"
+msgstr "5分延長"
+
+#: src/timer.c:195
+msgid "Timer finished"
+msgstr "タイマー終了"
+
+#. TRANSLATORS: %s is a duration such as "5m"
+#: src/timer.c:197
+#, c-format
+msgid "The %s timer finished while the panel was not running"
+msgstr "%sのタイマーが停止中に終了していました"
+
+#: src/timer.c:198
+#, c-format
+msgid "The %s timer has finished"
+msgstr "%sのタイマーが終了しました"
+
+#: src/timer.c:361
+msgid "Timers"
+msgstr "タイマー"
+
+#. TRANSLATORS: tooltip line: "<label>  <remaining> left (ends <clock>)"
+#: src/timer.c:370
+#, c-format
+msgid "%s  %s left (%s)"
+msgstr "%s  残り %s (%s)"
+
+#: src/timer.c:482
+#, c-format
+msgid "Start a %s timer: %s"
+msgstr "%s のタイマーを開始: %s"
+
+#: src/timer.c:483
+#, c-format
+msgid "Start a %s timer"
+msgstr "%s のタイマーを開始"
+
+#: src/timer.c:484
+#, c-format
+msgid "Ends at %s · Enter: start"
+msgstr "%s に終了 · Enter: 開始"
+
+#: src/timer.c:496
+msgid "Examples: t 5m · t 1h30m meeting · t 3min tea · t 15:30"
+msgstr "例: t 5m · t 1h30m 会議 · t 3分 カップ麺 · t 15:30"
+
+#: src/timer.c:497
+msgid "A bare number means minutes (t 25 = 25 min) · Units: h m s"
+msgstr "数字だけなら分 (t 25 = 25分) · 単位: h/時間 m/分 s/秒"
+
+#: src/timer.c:507
+#, c-format
+msgid "%s left  %s"
+msgstr "残り %s  %s"
+
+#: src/timer.c:508
+#, c-format
+msgid "Ends at %s · Enter: cancel"
+msgstr "%s に終了 · Enter: キャンセル"
+
+#: src/windows.c:278
+#, c-format
+msgid "%s · Workspace %ld"
+msgstr "%s · ワークスペース %ld"
+
+#: data/nut-launcher.desktop.in:4
+msgid "Nut Launcher"
+msgstr "Nut Launcher"
+
+#: data/nut-launcher.desktop.in:5
+msgid ""
+"Spotlight-like launcher for apps, files, windows, calculator, timers and "
+"commands"
+msgstr ""
+"アプリ・ファイル・ウィンドウ・計算・タイマー・コマンドを素早く呼び出す "
+"Spotlight 風ランチャー"

@@ -102,13 +102,13 @@ accel_conflict (Nut *n, const char *accel)
     {
       char *v = xfconf_channel_get_string (ch, p1, NULL);
       if (g_strcmp0 (v, POPUP_COMMAND) != 0)
-        res = g_strdup_printf ("コマンド「%s」", v ? v : "");
+        res = g_strdup_printf (_("the command “%s”"), v ? v : "");
       g_free (v);
     }
   else if (xfconf_channel_has_property (ch, p2))
     {
       char *v = xfconf_channel_get_string (ch, p2, NULL);
-      res = g_strdup_printf ("ウィンドウ操作「%s」", v ? v : "");
+      res = g_strdup_printf (_("the window action “%s”"), v ? v : "");
       g_free (v);
     }
   g_free (p1);
@@ -327,7 +327,7 @@ update_accel_label (Nut *n)
       g_free (label);
     }
   else
-    gtk_button_set_label (GTK_BUTTON (n->accel_button), "(未設定)");
+    gtk_button_set_label (GTK_BUTTON (n->accel_button), _("(none)"));
   g_free (a);
 }
 
@@ -363,7 +363,7 @@ on_capture_key (GtkWidget *w, GdkEventKey *ev, Nut *n)
       stop_capture (n);
       set_accel (n, NULL);
       update_accel_label (n);
-      gtk_label_set_text (GTK_LABEL (n->accel_status), "ショートカットを解除しました");
+      gtk_label_set_text (GTK_LABEL (n->accel_status), _("Shortcut removed"));
       return TRUE;
     }
 
@@ -372,7 +372,8 @@ on_capture_key (GtkWidget *w, GdkEventKey *ev, Nut *n)
   char *conflict = accel_conflict (n, accel);
   if (conflict)
     {
-      char *msg = g_strdup_printf ("%s は既に %s に割り当てられています", accel, conflict);
+      /* TRANSLATORS: "<Super>space is already assigned to the command “foo”" */
+      char *msg = g_strdup_printf (_("%s is already assigned to %s"), accel, conflict);
       gtk_label_set_text (GTK_LABEL (n->accel_status), msg);
       g_free (msg);
       g_free (conflict);
@@ -380,10 +381,10 @@ on_capture_key (GtkWidget *w, GdkEventKey *ev, Nut *n)
   else if (set_accel (n, accel))
     {
       update_accel_label (n);
-      gtk_label_set_text (GTK_LABEL (n->accel_status), "設定しました");
+      gtk_label_set_text (GTK_LABEL (n->accel_status), _("Shortcut set"));
     }
   else
-    gtk_label_set_text (GTK_LABEL (n->accel_status), "設定に失敗しました");
+    gtk_label_set_text (GTK_LABEL (n->accel_status), _("Failed to set the shortcut"));
   g_free (accel);
   return TRUE;
 }
@@ -397,11 +398,11 @@ on_accel_clicked (GtkButton *b, Nut *n)
   if (gdk_seat_grab (seat, gtk_widget_get_window (n->dialog), GDK_SEAT_CAPABILITY_KEYBOARD,
                      FALSE, NULL, NULL, NULL, NULL) != GDK_GRAB_SUCCESS)
     {
-      gtk_label_set_text (GTK_LABEL (n->accel_status), "キーボードを取得できませんでした");
+      gtk_label_set_text (GTK_LABEL (n->accel_status), _("Could not grab the keyboard"));
       return;
     }
   n->capturing = TRUE;
-  gtk_button_set_label (b, "キーを押してください… (Esc: 取消 / BackSpace: 解除)");
+  gtk_button_set_label (b, _("Press a key… (Esc: cancel / BackSpace: clear)"));
 }
 
 static void
@@ -480,10 +481,10 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
     }
   xfce_panel_plugin_block_menu (plugin);
 
-  n->dialog = gtk_dialog_new_with_buttons ("Nut Launcher の設定",
+  n->dialog = gtk_dialog_new_with_buttons (_("Nut Launcher Properties"),
                                            GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (plugin))),
                                            GTK_DIALOG_DESTROY_WITH_PARENT,
-                                           "閉じる", GTK_RESPONSE_CLOSE, NULL);
+                                           _("_Close"), GTK_RESPONSE_CLOSE, NULL);
   gtk_window_set_icon_name (GTK_WINDOW (n->dialog), "nut-launcher-symbolic");
   gtk_window_set_position (GTK_WINDOW (n->dialog), GTK_WIN_POS_CENTER);
 
@@ -493,7 +494,7 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   gtk_container_set_border_width (GTK_CONTAINER (grid), 12);
   gtk_box_pack_start (GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (n->dialog))), grid, TRUE, TRUE, 0);
 
-  gtk_grid_attach (GTK_GRID (grid), grid_label ("ショートカット:"), 0, 0, 1, 1);
+  gtk_grid_attach (GTK_GRID (grid), grid_label (_("Shortcut:")), 0, 0, 1, 1);
   n->accel_button = gtk_button_new ();
   gtk_widget_set_hexpand (n->accel_button, TRUE);
   gtk_widget_set_sensitive (n->accel_button, n->xfconf_ok);
@@ -501,55 +502,57 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   gtk_grid_attach (GTK_GRID (grid), n->accel_button, 1, 0, 1, 1);
   update_accel_label (n);
 
-  n->accel_status = gtk_label_new (n->xfconf_ok ? "" : "xfconf に接続できません");
+  n->accel_status = gtk_label_new (n->xfconf_ok ? "" : _("Cannot connect to xfconf"));
   gtk_label_set_xalign (GTK_LABEL (n->accel_status), 0);
   gtk_style_context_add_class (gtk_widget_get_style_context (n->accel_status), "dim-label");
   gtk_grid_attach (GTK_GRID (grid), n->accel_status, 1, 1, 1, 1);
 
-  gtk_grid_attach (GTK_GRID (grid), grid_label ("Web 検索 URL:"), 0, 2, 1, 1);
+  gtk_grid_attach (GTK_GRID (grid), grid_label (_("Web search URL:")), 0, 2, 1, 1);
   GtkWidget *web = gtk_entry_new ();
   gtk_entry_set_text (GTK_ENTRY (web), n->web_url);
-  gtk_widget_set_tooltip_text (web, "%s が検索語に置き換えられます");
+  /* xgettext:no-c-format */
+  gtk_widget_set_tooltip_text (web, _("%s is replaced with the search terms"));
   gtk_entry_set_width_chars (GTK_ENTRY (web), 40);
   g_signal_connect (web, "changed", G_CALLBACK (on_web_changed), n);
   gtk_grid_attach (GTK_GRID (grid), web, 1, 2, 1, 1);
 
-  gtk_grid_attach (GTK_GRID (grid), grid_label ("パネルアイコンの色:"), 0, 3, 1, 1);
+  gtk_grid_attach (GTK_GRID (grid), grid_label (_("Panel icon color:")), 0, 3, 1, 1);
   GtkWidget *color = gtk_combo_box_text_new ();
-  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), "自動 (パネルの文字色)");
-  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), "白");
-  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), "黒");
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), _("Automatic (panel text color)"));
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), _("White"));
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), _("Black"));
   gtk_combo_box_set_active (GTK_COMBO_BOX (color), n->icon_color);
   g_signal_connect (color, "changed", G_CALLBACK (on_icon_color_changed), n);
   gtk_grid_attach (GTK_GRID (grid), color, 1, 3, 1, 1);
 
-  gtk_grid_attach (GTK_GRID (grid), grid_label ("背景の不透明度:"), 0, 6, 1, 1);
+  gtk_grid_attach (GTK_GRID (grid), grid_label (_("Background opacity:")), 0, 6, 1, 1);
   GtkWidget *op = gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 30, 100, 1);
   gtk_range_set_value (GTK_RANGE (op), n->opacity);
   gtk_scale_set_value_pos (GTK_SCALE (op), GTK_POS_RIGHT);
   gtk_scale_add_mark (GTK_SCALE (op), 85, GTK_POS_BOTTOM, NULL);
-  gtk_widget_set_tooltip_text (op, "100% で透過なし。コンポジタ (picom など) が動作しているときのみ有効");
+  /* xgettext:no-c-format */
+  gtk_widget_set_tooltip_text (op, _("100% is fully opaque. Only has an effect while a compositor (e.g. picom) is running"));
   g_signal_connect (op, "value-changed", G_CALLBACK (on_opacity_changed), n);
   gtk_grid_attach (GTK_GRID (grid), op, 1, 6, 1, 1);
 
-  GtkWidget *files = gtk_check_button_new_with_label ("ホームフォルダ内のファイルを検索する");
+  GtkWidget *files = gtk_check_button_new_with_label (_("Search files in the home folder"));
   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (files), n->file_search);
   g_signal_connect (files, "toggled", G_CALLBACK (on_files_toggled), n);
   gtk_grid_attach (GTK_GRID (grid), files, 0, 7, 2, 1);
 
-  GtkWidget *clip = gtk_check_button_new_with_label ("クリップボード履歴を記録する (メモリ上のみ・ログアウトで消去)");
+  GtkWidget *clip = gtk_check_button_new_with_label (_("Record clipboard history (kept in memory only, cleared on logout)"));
   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (clip), n->clip_history);
-  gtk_widget_set_tooltip_text (clip, "パスワードマネージャーがコピーした内容は記録しません");
+  gtk_widget_set_tooltip_text (clip, _("Text copied by password managers is never recorded"));
   g_signal_connect (clip, "toggled", G_CALLBACK (on_clip_toggled), n);
   gtk_grid_attach (GTK_GRID (grid), clip, 0, 8, 2, 1);
 
-  GtkWidget *tp = gtk_check_button_new_with_label ("タイマーの残り時間をパネルに表示する");
+  GtkWidget *tp = gtk_check_button_new_with_label (_("Show the timer countdown on the panel"));
   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (tp), n->timer_on_panel);
   g_signal_connect (tp, "toggled", G_CALLBACK (on_timer_panel_toggled), n);
   gtk_grid_attach (GTK_GRID (grid), tp, 0, 9, 2, 1);
 
   GtkWidget *help = gtk_label_new (
-    "ランチャーで ? と入力するとコマンドの一覧が表示されます。");
+    _("Type ? in the launcher to see all commands."));
   gtk_label_set_xalign (GTK_LABEL (help), 0);
   gtk_style_context_add_class (gtk_widget_get_style_context (help), "dim-label");
   gtk_grid_attach (GTK_GRID (grid), help, 0, 10, 2, 1);
@@ -564,7 +567,7 @@ on_about (XfcePanelPlugin *plugin, Nut *n)
 {
   gtk_show_about_dialog (NULL,
                          "program-name", "Nut Launcher",
-                         "comments", "Spotlight 風のアプリランチャー",
+                         "comments", _("A Spotlight-like application launcher"),
                          "logo-icon-name", "nut-launcher-symbolic",
                          "version", "0.1.0",
                          "license-type", GTK_LICENSE_GPL_2_0,
@@ -599,6 +602,8 @@ on_removed (XfcePanelPlugin *plugin, Nut *n)
 static void
 construct (XfcePanelPlugin *plugin)
 {
+  xfce_textdomain (GETTEXT_PACKAGE, LOCALEDIR, "UTF-8");
+
   Nut *n = g_new0 (Nut, 1);
   n->plugin = plugin;
 

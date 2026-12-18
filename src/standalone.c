@@ -10,7 +10,10 @@
 int
 main (int argc, char **argv)
 {
-  gtk_init (&argc, &argv);
+  gtk_init (&argc, &argv); /* also calls setlocale () */
+  /* NUT_LOCALEDIR lets the uninstalled build find po/locale */
+  bindtextdomain (GETTEXT_PACKAGE, g_getenv ("NUT_LOCALEDIR") ? g_getenv ("NUT_LOCALEDIR") : LOCALEDIR);
+  bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
   NutLauncher *l = nut_launcher_new ();
   nut_clip_init ();
   nut_timer_init (NULL, NULL);

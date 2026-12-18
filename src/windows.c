@@ -275,7 +275,7 @@ nut_windows_search (const char *needle, GPtrArray *out)
         continue;
 
       char *sub = w->desktop >= 0
-        ? g_strdup_printf ("%s · ワークスペース %ld", w->class_name ? w->class_name : "", w->desktop + 1)
+        ? g_strdup_printf (_("%s · Workspace %ld"), w->class_name ? w->class_name : "", w->desktop + 1)
         : g_strdup (w->class_name ? w->class_name : "");
       char *xid = g_strdup_printf ("%lu", (unsigned long) w->xid);
       /* small bonus: switching to a running window beats starting a new one */

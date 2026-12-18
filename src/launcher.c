@@ -51,18 +51,18 @@ kind_label (NutKind k)
 {
   switch (k)
     {
-    case NUT_KIND_CALC: return "計算";
-    case NUT_KIND_APP:  return "アプリ";
-    case NUT_KIND_SYS:  return "システム";
-    case NUT_KIND_URL:  return "URL";
-    case NUT_KIND_FILE: return "ファイル";
-    case NUT_KIND_DIR:  return "フォルダ";
-    case NUT_KIND_CMD:  return "コマンド";
-    case NUT_KIND_WEB:  return "Web";
-    case NUT_KIND_WINDOW: return "ウィンドウ";
-    case NUT_KIND_CLIP: return "クリップボード";
-    case NUT_KIND_TIMER: return "タイマー";
-    case NUT_KIND_HELP: return "ヘルプ";
+    case NUT_KIND_CALC: return _("Calculator");
+    case NUT_KIND_APP:  return _("Application");
+    case NUT_KIND_SYS:  return _("System");
+    case NUT_KIND_URL:  return _("URL");
+    case NUT_KIND_FILE: return _("File");
+    case NUT_KIND_DIR:  return _("Folder");
+    case NUT_KIND_CMD:  return _("Command");
+    case NUT_KIND_WEB:  return _("Web");
+    case NUT_KIND_WINDOW: return _("Window");
+    case NUT_KIND_CLIP: return _("Clipboard");
+    case NUT_KIND_TIMER: return _("Timer");
+    case NUT_KIND_HELP: return _("Help");
     }
   return "";
 }
@@ -101,15 +101,15 @@ cmp_results (gconstpointer a, gconstpointer b)
 
 typedef struct {
   const char *title;
-  const char *keys;   /* folded keywords, space separated */
+  const char *keys;   /* folded search keywords (all languages), not translated */
   const char *icon;
   const char *cmd;
 } SysAction;
 
 static const SysAction sys_actions[] = {
-  { "画面をロック", "lock screen ろっく ろっくすくりーん", "system-lock-screen", "xflock4" },
-  { "サスペンド", "suspend sleep すりーぷ さすぺんど", "system-suspend", "xfce4-session-logout --suspend" },
-  { "ログアウト / 再起動 / シャットダウン…",
+  { N_("Lock Screen"), "lock screen ろっく ろっくすくりーん", "system-lock-screen", "xflock4" },
+  { N_("Suspend"), "suspend sleep すりーぷ さすぺんど", "system-suspend", "xfce4-session-logout --suspend" },
+  { N_("Log Out / Restart / Shut Down…"),
     "logout log out reboot restart shutdown power off poweroff ろぐあうと さいきどう しゃっとだうん 再起動 電源",
     "system-shutdown", "xfce4-session-logout" },
 };
@@ -122,13 +122,17 @@ search_sys (const char *needle, GPtrArray *out)
   for (guint i = 0; i < G_N_ELEMENTS (sys_actions); i++)
     {
       const SysAction *a = &sys_actions[i];
-      char *ft = nut_fold (a->title);
-      int s = MAX (nut_match (ft, needle, FALSE), nut_match (a->keys, needle, FALSE));
+      const char *title = _(a->title);
+      char *ft = nut_fold (title);
+      char *fe = nut_fold (a->title); /* English title matches too */
+      int s = MAX (MAX (nut_match (ft, needle, FALSE), nut_match (fe, needle, FALSE)),
+                   nut_match (a->keys, needle, FALSE));
       g_free (ft);
+      g_free (fe);
       if (s < 500)
         continue; /* only confident matches for system actions */
       GIcon *ic = g_themed_icon_new_with_default_fallbacks (a->icon);
-      g_ptr_array_add (out, nut_result_new (NUT_KIND_SYS, s, a->title, NULL, ic, a->cmd));
+      g_ptr_array_add (out, nut_result_new (NUT_KIND_SYS, s, title, NULL, ic, a->cmd));
       g_object_unref (ic);
     }
 }
@@ -160,7 +164,7 @@ looks_like_url (const char *q)
 static void
 add_web (NutLauncher *l, const char *raw, GPtrArray *out)
 {
-  char *t = g_strdup_printf ("「%s」を Web で検索", raw);
+  char *t = g_strdup_printf (_("Search the web for “%s”"), raw);
   GIcon *ic = g_themed_icon_new_with_default_fallbacks ("web-browser");
   g_ptr_array_add (out, nut_result_new (NUT_KIND_WEB, 0, t, NULL, ic, raw));
   g_object_unref (ic);
@@ -188,7 +192,7 @@ run_search (NutLauncher *l, const char *raw_in)
         {
           GIcon *ic = g_themed_icon_new_with_default_fallbacks ("utilities-terminal");
           g_ptr_array_add (res, nut_result_new (NUT_KIND_CMD, 0, cmd,
-                                                "Enter: 実行 / Shift+Enter: 端末で実行", ic, cmd));
+                                                _("Enter: run / Shift+Enter: run in a terminal"), ic, cmd));
           g_object_unref (ic);
         }
       goto done;
@@ -224,9 +228,9 @@ run_search (NutLauncher *l, const char *raw_in)
       if (res->len == 0)
         {
           GIcon *ic = g_themed_icon_new_with_default_fallbacks ("edit-paste");
-          const char *msg = !nut_clip_enabled () ? "クリップボード履歴は無効です (プロパティで有効化)"
-                            : nut_clip_count () ? "一致する履歴はありません"
-                                                : "履歴はまだありません";
+          const char *msg = !nut_clip_enabled () ? _("Clipboard history is disabled (enable it in Properties)")
+                            : nut_clip_count () ? _("No matching history")
+                                                : _("No history yet");
           g_ptr_array_add (res, nut_result_new (NUT_KIND_CLIP, 0, msg, NULL, ic, NULL));
           g_object_unref (ic);
         }
@@ -238,27 +242,31 @@ run_search (NutLauncher *l, const char *raw_in)
       g_str_equal (raw, "ヘルプ") || g_str_equal (raw, "へるぷ"))
     {
       static const struct { const char *title, *sub, *icon, *insert; } help[] = {
-        { "検索語  アプリ・ウィンドウ・ファイル・URL",
-          "そのまま入力。開いているウィンドウは Enter で切り替え", "system-search", NULL },
-        { "t 5m  タイマー",
-          "t 1h30m 会議 / t 3分 カップ麺 / t 15:30 / t 25 (分)。t だけで一覧・Enter で取消", "alarm-symbolic", "t " },
-        { "cb 語句  クリップボード履歴",
-          "Enter でコピー / Shift+Delete で履歴から削除", "edit-paste", "cb " },
-        { "1+2*3  計算",
-          "sqrt(2) や 2^10 も可。=pi のように = で計算を強制。Enter で結果をコピー", "accessories-calculator", "=" },
-        { ">コマンド  シェルコマンドを実行",
-          "Enter で実行 / Shift+Enter で端末内で実行", "utilities-terminal", ">" },
-        { "~/ や /  パスを開く",
-          "Tab で補完 / Ctrl+Enter で親フォルダを開く", "folder", "~/" },
-        { "?語句  Web 検索",
-          "検索エンジンはプロパティで変更可。example.com のような URL はそのまま開く", "web-browser", NULL },
-        { "キー操作",
-          "↑↓ / Tab / Ctrl+N,P で選択 · Enter で実行 · Alt+1〜9 で直接実行 · Esc で閉じる", "input-keyboard", NULL },
+        { N_("search terms  Apps, windows, files, URLs"),
+          N_("Just type. Enter on an open window switches to it"), "system-search", NULL },
+        { N_("t 5m  Timer"),
+          N_("t 1h30m meeting · t 15:30 · t 25 = 25 min · “t ” lists timers"),
+          "alarm-symbolic", "t " },
+        { N_("cb text  Clipboard history"),
+          N_("Enter copies / Shift+Delete removes from history"), "edit-paste", "cb " },
+        { N_("1+2*3  Calculator"),
+          N_("sqrt(2), 2^10, =pi (= forces it) · Enter copies the result"),
+          "accessories-calculator", "=" },
+        { N_(">command  Run a shell command"),
+          N_("Enter runs / Shift+Enter runs in a terminal"), "utilities-terminal", ">" },
+        { N_("~/ or /  Open a path"),
+          N_("Tab completes / Ctrl+Enter opens the parent folder"), "folder", "~/" },
+        { N_("?text  Web search"),
+          N_("Engine is set in Properties · URLs like example.com open directly"),
+          "web-browser", NULL },
+        { N_("Keys"),
+          N_("↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"),
+          "input-keyboard", NULL },
       };
       for (guint i = 0; i < G_N_ELEMENTS (help); i++)
         {
           GIcon *ic = g_themed_icon_new_with_default_fallbacks (help[i].icon);
-          g_ptr_array_add (res, nut_result_new (NUT_KIND_HELP, 0, help[i].title, help[i].sub, ic,
+          g_ptr_array_add (res, nut_result_new (NUT_KIND_HELP, 0, _(help[i].title), _(help[i].sub), ic,
                                                 help[i].insert));
           g_object_unref (ic);
         }
@@ -293,7 +301,7 @@ run_search (NutLauncher *l, const char *raw_in)
       char *s = nut_calc_format (v);
       char *t = g_strdup_printf ("= %s", s);
       GIcon *ic = g_themed_icon_new_with_default_fallbacks ("accessories-calculator");
-      g_ptr_array_add (res, nut_result_new (NUT_KIND_CALC, 0, t, "Enter: クリップボードにコピー", ic, s));
+      g_ptr_array_add (res, nut_result_new (NUT_KIND_CALC, 0, t, _("Enter: copy to clipboard"), ic, s));
       g_object_unref (ic);
       g_free (t);
       g_free (s);
@@ -303,7 +311,7 @@ run_search (NutLauncher *l, const char *raw_in)
     {
       char *uri = strstr (raw, "://") ? g_strdup (raw) : g_strconcat ("https://", raw, NULL);
       GIcon *ic = g_themed_icon_new_with_default_fallbacks ("web-browser");
-      g_ptr_array_add (res, nut_result_new (NUT_KIND_URL, 0, uri, "ブラウザで開く", ic, uri));
+      g_ptr_array_add (res, nut_result_new (NUT_KIND_URL, 0, uri, _("Open in browser"), ic, uri));
       g_object_unref (ic);
       g_free (uri);
     }
@@ -899,7 +907,7 @@ nut_launcher_new (void)
    * us, so draw our own on top and show it whenever the entry is empty. */
   GtkWidget *overlay = gtk_overlay_new ();
   gtk_container_add (GTK_CONTAINER (overlay), l->entry);
-  l->placeholder = gtk_label_new ("検索  ( ? でヘルプ )");
+  l->placeholder = gtk_label_new (_("Search  ( ? for help )"));
   gtk_label_set_xalign (GTK_LABEL (l->placeholder), 0);
   gtk_label_set_ellipsize (GTK_LABEL (l->placeholder), PANGO_ELLIPSIZE_END);
   gtk_widget_set_halign (l->placeholder, GTK_ALIGN_FILL);

@@ -5,6 +5,7 @@
 #define NUT_H
 
 #include <gtk/gtk.h>
+#include <glib/gi18n-lib.h>  /* _() uses GETTEXT_PACKAGE, set by the Makefile */
 #include <gio/gdesktopappinfo.h>
 
 G_BEGIN_DECLS

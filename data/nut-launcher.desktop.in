@@ -1,0 +1,10 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Encoding=UTF-8
+Name=Nut Launcher
+Comment=Spotlight-like launcher for apps, files, windows, calculator, timers and commands
+Icon=nut-launcher-symbolic
+X-XFCE-Module=nut-launcher
+X-XFCE-Internal=false
+X-XFCE-Unique=true
+X-XFCE-API=2.0
