@@ -1,30 +1,11 @@
-/* Built-in single-colour magnifier icon, rendered from an embedded SVG. */
+/* Built-in single-colour magnifier icon, drawn with cairo at the exact
+ * device pixel size and snapped to the pixel grid so it stays crisp at any
+ * panel size (an SVG designed on a 16px grid blurs when scaled to e.g. 26px). */
 #include "nut.h"
-#include <string.h>
+#include <math.h>
 
-static const char svg_tmpl[] =
-  "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'>"
-  "<circle cx='6.5' cy='6.5' r='4.6' fill='none' stroke='%s' stroke-width='1.8'/>"
-  "<path d='M9.9 9.9L14.2 14.2' fill='none' stroke='%s' stroke-width='2.2' stroke-linecap='round'/>"
-  "</svg>";
-
-GIcon *
-nut_icon_new (const GdkRGBA *color)
-{
-  char hex[8];
-  g_snprintf (hex, sizeof hex, "#%02x%02x%02x",
-              (int) (CLAMP (color->red, 0, 1) * 255 + .5),
-              (int) (CLAMP (color->green, 0, 1) * 255 + .5),
-              (int) (CLAMP (color->blue, 0, 1) * 255 + .5));
-  char *svg = g_strdup_printf (svg_tmpl, hex, hex);
-  GBytes *b = g_bytes_new_take (svg, strlen (svg));
-  GIcon *ic = g_bytes_icon_new (b);
-  g_bytes_unref (b);
-  return ic;
-}
-
-GIcon *
-nut_icon_new_for_mode (NutIconColor mode, GtkWidget *widget)
+void
+nut_icon_color_for_mode (NutIconColor mode, GtkWidget *widget, GdkRGBA *out)
 {
   GdkRGBA c = { 0, 0, 0, 1 };
   if (mode == NUT_ICON_WHITE)
@@ -33,6 +14,53 @@ nut_icon_new_for_mode (NutIconColor mode, GtkWidget *widget)
     {
       GtkStyleContext *sc = gtk_widget_get_style_context (widget);
       gtk_style_context_get_color (sc, gtk_style_context_get_state (sc), &c);
+      c.alpha = 1;
     }
-  return nut_icon_new (&c);
+  *out = c;
+}
+
+cairo_surface_t *
+nut_icon_surface (int size, int scale, const GdkRGBA *color)
+{
+  size = MAX (size, 8);
+  scale = MAX (scale, 1);
+  int P = size * scale; /* device pixels */
+
+  cairo_surface_t *s = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, P, P);
+  cairo_t *cr = cairo_create (s);
+  gdk_cairo_set_source_rgba (cr, color);
+
+  /* integer stroke widths; odd widths are centred on half pixels */
+  double w = MAX (2, round (P * 0.115));
+  double hw = MAX (w + 1, round (P * 0.15)); /* handle slightly bolder */
+  double off = fmod (w, 2) ? 0.5 : 0;
+
+  double r = round (P * 0.30);
+  double c = round (w / 2 + r) + off;     /* ring touches top-left edge */
+
+  cairo_set_line_width (cr, w);
+  cairo_arc (cr, c, c, r, 0, 2 * G_PI);
+  cairo_stroke (cr);
+
+  /* handle at 45 degrees from the ring's outer edge to the corner */
+  double start = c + (r + w / 2) * G_SQRT2 / 2 - 0.5;
+  double end = P - hw / 2 - 0.5;
+  cairo_set_line_width (cr, hw);
+  cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+  cairo_move_to (cr, start, start);
+  cairo_line_to (cr, end, end);
+  cairo_stroke (cr);
+
+  cairo_destroy (cr);
+  cairo_surface_set_device_scale (s, scale, scale);
+  return s;
+}
+
+GdkPixbuf *
+nut_icon_pixbuf (int size, const GdkRGBA *color)
+{
+  cairo_surface_t *s = nut_icon_surface (size, 1, color);
+  GdkPixbuf *pb = gdk_pixbuf_get_from_surface (s, 0, 0, size, size);
+  cairo_surface_destroy (s);
+  return pb;
 }

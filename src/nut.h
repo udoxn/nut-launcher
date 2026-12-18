@@ -63,8 +63,9 @@ gboolean nut_files_ready    (void);
 
 /* icon.c ----------------------------------------------------------------- */
 typedef enum { NUT_ICON_AUTO, NUT_ICON_WHITE, NUT_ICON_BLACK } NutIconColor;
-GIcon *nut_icon_new          (const GdkRGBA *color);
-GIcon *nut_icon_new_for_mode (NutIconColor mode, GtkWidget *widget); /* AUTO: widget's fg */
+void             nut_icon_color_for_mode (NutIconColor mode, GtkWidget *widget, GdkRGBA *out);
+cairo_surface_t *nut_icon_surface        (int size, int scale, const GdkRGBA *color);
+GdkPixbuf       *nut_icon_pixbuf         (int size, const GdkRGBA *color);
 
 /* launcher.c ------------------------------------------------------------- */
 typedef struct _NutLauncher NutLauncher;
@@ -77,6 +78,8 @@ void         nut_launcher_hide       (NutLauncher *l);
 gboolean     nut_launcher_recently_hidden (NutLauncher *l);
 void         nut_launcher_set_web_url (NutLauncher *l, const char *tmpl);
 void         nut_launcher_set_text   (NutLauncher *l, const char *text);
+/* background opacity, 0.3 .. 1.0 (only visible with a compositor) */
+void         nut_launcher_set_opacity (NutLauncher *l, double opacity);
 
 G_END_DECLS
 

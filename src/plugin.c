@@ -21,6 +21,7 @@ typedef struct {
   char *web_url;
   gboolean file_search;
   NutIconColor icon_color;
+  int opacity; /* percent */
 
   /* settings dialog */
   GtkWidget *dialog;
@@ -131,6 +132,7 @@ load_settings (Nut *n)
 {
   n->web_url = g_strdup (DEFAULT_WEB);
   n->file_search = TRUE;
+  n->opacity = 85;
   gboolean first_run = TRUE;
 
   char *file = xfce_panel_plugin_lookup_rc_file (n->plugin);
@@ -142,6 +144,7 @@ load_settings (Nut *n)
           g_free (n->web_url);
           n->web_url = g_strdup (xfce_rc_read_entry (rc, "web_url", DEFAULT_WEB));
           n->file_search = xfce_rc_read_bool_entry (rc, "file_search", TRUE);
+          n->opacity = CLAMP (xfce_rc_read_int_entry (rc, "opacity", 85), 30, 100);
           n->icon_color = CLAMP (xfce_rc_read_int_entry (rc, "icon_color", NUT_ICON_AUTO),
                                  NUT_ICON_AUTO, NUT_ICON_BLACK);
           first_run = !xfce_rc_read_bool_entry (rc, "initialized", FALSE);
@@ -175,6 +178,7 @@ save_settings (Nut *n)
   xfce_rc_write_entry (rc, "web_url", n->web_url);
   xfce_rc_write_bool_entry (rc, "file_search", n->file_search);
   xfce_rc_write_int_entry (rc, "icon_color", n->icon_color);
+  xfce_rc_write_int_entry (rc, "opacity", n->opacity);
   xfce_rc_write_bool_entry (rc, "initialized", TRUE);
   xfce_rc_close (rc);
 }
@@ -185,10 +189,12 @@ update_panel_icon (Nut *n)
   if (!n->image)
     return;
   /* AUTO follows the panel button's text colour (white on dark panels) */
-  GIcon *ic = nut_icon_new_for_mode (n->icon_color, n->button);
-  gtk_image_set_from_gicon (GTK_IMAGE (n->image), ic, GTK_ICON_SIZE_BUTTON);
-  gtk_image_set_pixel_size (GTK_IMAGE (n->image), xfce_panel_plugin_get_icon_size (n->plugin));
-  g_object_unref (ic);
+  GdkRGBA c;
+  nut_icon_color_for_mode (n->icon_color, n->button, &c);
+  cairo_surface_t *s = nut_icon_surface (xfce_panel_plugin_get_icon_size (n->plugin),
+                                         gtk_widget_get_scale_factor (n->image), &c);
+  gtk_image_set_from_surface (GTK_IMAGE (n->image), s);
+  cairo_surface_destroy (s);
 }
 
 static void
@@ -204,7 +210,10 @@ apply_settings (Nut *n)
   update_panel_icon (n);
   nut_files_set_enabled (n->file_search);
   if (n->launcher)
-    nut_launcher_set_web_url (n->launcher, n->web_url);
+    {
+      nut_launcher_set_web_url (n->launcher, n->web_url);
+      nut_launcher_set_opacity (n->launcher, n->opacity / 100.0);
+    }
 }
 
 /* ------------------------------------------------------------- launcher */
@@ -216,6 +225,7 @@ get_launcher (Nut *n)
     {
       n->launcher = nut_launcher_new ();
       nut_launcher_set_web_url (n->launcher, n->web_url);
+      nut_launcher_set_opacity (n->launcher, n->opacity / 100.0);
     }
   return n->launcher;
 }
@@ -371,6 +381,14 @@ on_icon_color_changed (GtkComboBox *c, Nut *n)
 }
 
 static void
+on_opacity_changed (GtkRange *r, Nut *n)
+{
+  n->opacity = (int) gtk_range_get_value (r);
+  /* applied immediately; visible the next time the popup opens */
+  nut_launcher_set_opacity (get_launcher (n), n->opacity / 100.0);
+}
+
+static void
 on_dialog_response (GtkDialog *d, int resp, Nut *n)
 {
   stop_capture (n);
@@ -448,10 +466,19 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   g_signal_connect (color, "changed", G_CALLBACK (on_icon_color_changed), n);
   gtk_grid_attach (GTK_GRID (grid), color, 1, 3, 1, 1);
 
+  gtk_grid_attach (GTK_GRID (grid), grid_label ("背景の不透明度:"), 0, 6, 1, 1);
+  GtkWidget *op = gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 30, 100, 1);
+  gtk_range_set_value (GTK_RANGE (op), n->opacity);
+  gtk_scale_set_value_pos (GTK_SCALE (op), GTK_POS_RIGHT);
+  gtk_scale_add_mark (GTK_SCALE (op), 85, GTK_POS_BOTTOM, NULL);
+  gtk_widget_set_tooltip_text (op, "100% で透過なし。コンポジタ (picom など) が動作しているときのみ有効");
+  g_signal_connect (op, "value-changed", G_CALLBACK (on_opacity_changed), n);
+  gtk_grid_attach (GTK_GRID (grid), op, 1, 6, 1, 1);
+
   GtkWidget *files = gtk_check_button_new_with_label ("ホームフォルダ内のファイルを検索する");
   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (files), n->file_search);
   g_signal_connect (files, "toggled", G_CALLBACK (on_files_toggled), n);
-  gtk_grid_attach (GTK_GRID (grid), files, 0, 4, 2, 1);
+  gtk_grid_attach (GTK_GRID (grid), files, 0, 7, 2, 1);
 
   GtkWidget *help = gtk_label_new (
     "使い方:  ↑↓/Tab で選択・Enter で実行・Alt+数字 で直接実行・Esc で閉じる\n"
@@ -462,7 +489,7 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
     "  ファイル選択中に Ctrl+Enter で親フォルダを開く");
   gtk_label_set_xalign (GTK_LABEL (help), 0);
   gtk_style_context_add_class (gtk_widget_get_style_context (help), "dim-label");
-  gtk_grid_attach (GTK_GRID (grid), help, 0, 5, 2, 1);
+  gtk_grid_attach (GTK_GRID (grid), help, 0, 8, 2, 1);
 
   g_signal_connect (n->dialog, "key-press-event", G_CALLBACK (on_capture_key), n);
   g_signal_connect (n->dialog, "response", G_CALLBACK (on_dialog_response), n);

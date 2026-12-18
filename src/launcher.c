@@ -19,12 +19,13 @@ struct _NutLauncher {
   gint64     shown_at;
   gint64     hidden_at;
   gboolean   path_mode;
-  int        fixed_h;     /* frame height with MAX_ROWS rows; 0 = not measured */
+  int        fixed_h;
+  GtkCssProvider *opacity_css;     /* frame height with MAX_ROWS rows; 0 = not measured */
 };
 
 static const char *css =
   "window.nut-launcher { background: transparent; }\n"
-  ".nut-frame { background-color: alpha(@theme_base_color, 0.85); border: 1px solid alpha(@theme_fg_color, 0.18);"
+  ".nut-frame { border: 1px solid alpha(@theme_fg_color, 0.18);"
   "  border-radius: 12px; padding: 6px; }\n"
   ".nut-frame.flat { border-radius: 0; background-color: @theme_base_color; }\n"
   ".nut-entry, .nut-entry:focus { font-size: 20px; min-height: 44px; border: none; box-shadow: none;"
@@ -630,9 +631,11 @@ update_composited (GdkScreen *screen, NutLauncher *l)
 static void
 update_entry_icon (GtkWidget *entry, NutLauncher *l)
 {
-  GIcon *ic = nut_icon_new_for_mode (NUT_ICON_AUTO, entry);
-  gtk_entry_set_icon_from_gicon (GTK_ENTRY (entry), GTK_ENTRY_ICON_PRIMARY, ic);
-  g_object_unref (ic);
+  GdkRGBA c;
+  nut_icon_color_for_mode (NUT_ICON_AUTO, entry, &c);
+  GdkPixbuf *pb = nut_icon_pixbuf (20, &c);
+  gtk_entry_set_icon_from_pixbuf (GTK_ENTRY (entry), GTK_ENTRY_ICON_PRIMARY, pb);
+  g_object_unref (pb);
 }
 
 /* ----------------------------------------------------------------- public */
@@ -702,6 +705,11 @@ nut_launcher_new (void)
   g_signal_connect (frame, "size-allocate", G_CALLBACK (on_frame_allocate), l);
   g_signal_connect (l->entry, "style-updated", G_CALLBACK (update_entry_icon), l);
 
+  l->opacity_css = gtk_css_provider_new ();
+  gtk_style_context_add_provider_for_screen (screen, GTK_STYLE_PROVIDER (l->opacity_css),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  nut_launcher_set_opacity (l, 0.85);
+
   gtk_widget_show_all (l->outer);
   update_entry_icon (l->entry, l);
   gtk_widget_hide (l->sep);
@@ -722,8 +730,22 @@ nut_launcher_free (NutLauncher *l)
   gtk_widget_destroy (l->win);
   if (l->results)
     g_ptr_array_unref (l->results);
+  gtk_style_context_remove_provider_for_screen (gdk_screen_get_default (),
+                                                GTK_STYLE_PROVIDER (l->opacity_css));
+  g_object_unref (l->opacity_css);
   g_free (l->web_tmpl);
   g_free (l);
+}
+
+void
+nut_launcher_set_opacity (NutLauncher *l, double opacity)
+{
+  char buf[G_ASCII_DTOSTR_BUF_SIZE];
+  g_ascii_formatd (buf, sizeof buf, "%.2f", CLAMP (opacity, 0.3, 1.0));
+  /* .nut-frame.flat (no compositor) is more specific and stays opaque */
+  char *css = g_strdup_printf (".nut-frame { background-color: alpha(@theme_base_color, %s); }", buf);
+  gtk_css_provider_load_from_data (l->opacity_css, css, -1, NULL);
+  g_free (css);
 }
 
 void
