@@ -1,0 +1,808 @@
+/* The popup search window. */
+#include "nut.h"
+#include <gdk/gdkx.h>
+#include <string.h>
+
+#define MAX_ROWS   9
+#define WIN_WIDTH  680
+#define ICON_SIZE  32
+
+struct _NutLauncher {
+  GtkWidget *win;
+  GtkWidget *outer;       /* fixed-height container, frame anchored at top */
+  GtkWidget *frame;
+  GtkWidget *entry;
+  GtkWidget *sep;
+  GtkWidget *list;
+  GPtrArray *results;     /* NutResult, in display order */
+  char      *web_tmpl;
+  gint64     shown_at;
+  gint64     hidden_at;
+  gboolean   path_mode;
+  int        fixed_h;     /* frame height with MAX_ROWS rows; 0 = not measured */
+};
+
+static const char *css =
+  "window.nut-launcher { background: transparent; }\n"
+  ".nut-frame { background-color: alpha(@theme_base_color, 0.85); border: 1px solid alpha(@theme_fg_color, 0.18);"
+  "  border-radius: 12px; padding: 6px; }\n"
+  ".nut-frame.flat { border-radius: 0; background-color: @theme_base_color; }\n"
+  ".nut-entry, .nut-entry:focus { font-size: 20px; min-height: 44px; border: none; box-shadow: none;"
+  "  background: transparent; padding: 0 6px; }\n"
+  ".nut-list, .nut-list row { background: transparent; }\n"
+  ".nut-list row { border-radius: 8px; padding: 4px 8px; }\n"
+  ".nut-list row:selected { background-color: @theme_selected_bg_color; }\n"
+  ".nut-list row:selected label { color: @theme_selected_fg_color; }\n"
+  ".nut-title { font-size: 14px; }\n"
+  ".nut-sub { font-size: 11px; opacity: 0.65; }\n"
+  ".nut-tag { font-size: 11px; opacity: 0.55; }\n";
+
+/* ---------------------------------------------------------------- results */
+
+static const char *
+kind_label (NutKind k)
+{
+  switch (k)
+    {
+    case NUT_KIND_CALC: return "計算";
+    case NUT_KIND_APP:  return "アプリ";
+    case NUT_KIND_SYS:  return "システム";
+    case NUT_KIND_URL:  return "URL";
+    case NUT_KIND_FILE: return "ファイル";
+    case NUT_KIND_DIR:  return "フォルダ";
+    case NUT_KIND_CMD:  return "コマンド";
+    case NUT_KIND_WEB:  return "Web";
+    }
+  return "";
+}
+
+/* Category weight so that apps rank above files of equal match quality. */
+static int
+weighted (const NutResult *r)
+{
+  switch (r->kind)
+    {
+    case NUT_KIND_CALC: return 100000;
+    case NUT_KIND_URL:  return 50000;
+    case NUT_KIND_APP:  return r->score;
+    case NUT_KIND_SYS:  return r->score * 85 / 100;
+    case NUT_KIND_FILE:
+    case NUT_KIND_DIR:  return r->score * 70 / 100;
+    case NUT_KIND_CMD:  return 40000;
+    case NUT_KIND_WEB:  return -1;
+    }
+  return 0;
+}
+
+static int
+cmp_results (gconstpointer a, gconstpointer b)
+{
+  const NutResult *x = *(NutResult **) a, *y = *(NutResult **) b;
+  int d = weighted (y) - weighted (x);
+  if (d)
+    return d;
+  return g_utf8_collate (x->title, y->title);
+}
+
+typedef struct {
+  const char *title;
+  const char *keys;   /* folded keywords, space separated */
+  const char *icon;
+  const char *cmd;
+} SysAction;
+
+static const SysAction sys_actions[] = {
+  { "画面をロック", "lock screen ろっく ろっくすくりーん", "system-lock-screen", "xflock4" },
+  { "サスペンド", "suspend sleep すりーぷ さすぺんど", "system-suspend", "xfce4-session-logout --suspend" },
+  { "ログアウト / 再起動 / シャットダウン…",
+    "logout log out reboot restart shutdown power off poweroff ろぐあうと さいきどう しゃっとだうん 再起動 電源",
+    "system-shutdown", "xfce4-session-logout" },
+};
+
+static void
+search_sys (const char *needle, GPtrArray *out)
+{
+  if (g_utf8_strlen (needle, -1) < 2)
+    return;
+  for (guint i = 0; i < G_N_ELEMENTS (sys_actions); i++)
+    {
+      const SysAction *a = &sys_actions[i];
+      char *ft = nut_fold (a->title);
+      int s = MAX (nut_match (ft, needle, FALSE), nut_match (a->keys, needle, FALSE));
+      g_free (ft);
+      if (s < 500)
+        continue; /* only confident matches for system actions */
+      GIcon *ic = g_themed_icon_new_with_default_fallbacks (a->icon);
+      g_ptr_array_add (out, nut_result_new (NUT_KIND_SYS, s, a->title, NULL, ic, a->cmd));
+      g_object_unref (ic);
+    }
+}
+
+static gboolean
+looks_like_url (const char *q)
+{
+  if (strchr (q, ' '))
+    return FALSE;
+  if (g_str_has_prefix (q, "http://") || g_str_has_prefix (q, "https://") ||
+      g_str_has_prefix (q, "file://") || g_str_has_prefix (q, "ftp://"))
+    return TRUE;
+  if (g_str_has_prefix (q, "www.") && strchr (q + 4, '.'))
+    return TRUE;
+  /* bare domain like example.com or example.co.jp/path */
+  const char *dot = strrchr (q, '.');
+  const char *slash = strchr (q, '/');
+  if (slash && dot > slash)
+    dot = NULL;
+  if (!dot || dot == q)
+    return FALSE;
+  static const char *tlds[] = { "com", "org", "net", "jp", "io", "dev", "app", "co", "info", "edu", "gov", NULL };
+  char *tld = g_strndup (dot + 1, slash ? (gsize) (slash - dot - 1) : strlen (dot + 1));
+  gboolean ok = g_strv_contains (tlds, tld);
+  g_free (tld);
+  return ok;
+}
+
+static void
+add_web (NutLauncher *l, const char *raw, GPtrArray *out)
+{
+  char *t = g_strdup_printf ("「%s」を Web で検索", raw);
+  GIcon *ic = g_themed_icon_new_with_default_fallbacks ("web-browser");
+  g_ptr_array_add (out, nut_result_new (NUT_KIND_WEB, 0, t, NULL, ic, raw));
+  g_object_unref (ic);
+  g_free (t);
+}
+
+static GPtrArray *
+run_search (NutLauncher *l, const char *raw_in)
+{
+  GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+  char *raw = g_strstrip (g_strdup (raw_in));
+  l->path_mode = FALSE;
+
+  if (!*raw)
+    goto done;
+
+  /* > command */
+  if (raw[0] == '>')
+    {
+      const char *cmd = raw + 1;
+      while (*cmd == ' ')
+        cmd++;
+      if (*cmd)
+        {
+          GIcon *ic = g_themed_icon_new_with_default_fallbacks ("utilities-terminal");
+          g_ptr_array_add (res, nut_result_new (NUT_KIND_CMD, 0, cmd,
+                                                "Enter: 実行 / Shift+Enter: 端末で実行", ic, cmd));
+          g_object_unref (ic);
+        }
+      goto done;
+    }
+
+  /* ? web search */
+  if (raw[0] == '?')
+    {
+      const char *q = raw + 1;
+      while (*q == ' ')
+        q++;
+      if (*q)
+        add_web (l, q, res);
+      goto done;
+    }
+
+  /* path */
+  if (raw[0] == '/' || raw[0] == '~')
+    {
+      l->path_mode = TRUE;
+      nut_files_path_search (raw, res, MAX_ROWS);
+      g_ptr_array_sort (res, cmp_results);
+      goto done;
+    }
+
+  char *needle = nut_fold (raw);
+
+  double v;
+  if (nut_calc_eval (needle, &v))
+    {
+      char *s = nut_calc_format (v);
+      char *t = g_strdup_printf ("= %s", s);
+      GIcon *ic = g_themed_icon_new_with_default_fallbacks ("accessories-calculator");
+      g_ptr_array_add (res, nut_result_new (NUT_KIND_CALC, 0, t, "Enter: クリップボードにコピー", ic, s));
+      g_object_unref (ic);
+      g_free (t);
+      g_free (s);
+    }
+
+  if (looks_like_url (raw))
+    {
+      char *uri = strstr (raw, "://") ? g_strdup (raw) : g_strconcat ("https://", raw, NULL);
+      GIcon *ic = g_themed_icon_new_with_default_fallbacks ("web-browser");
+      g_ptr_array_add (res, nut_result_new (NUT_KIND_URL, 0, uri, "ブラウザで開く", ic, uri));
+      g_object_unref (ic);
+      g_free (uri);
+    }
+
+  nut_apps_search (needle, res);
+  search_sys (needle, res);
+  nut_files_search (needle, res, 6);
+  g_free (needle);
+
+  g_ptr_array_sort (res, cmp_results);
+  if (res->len > MAX_ROWS - 1)
+    g_ptr_array_set_size (res, MAX_ROWS - 1);
+  add_web (l, raw, res);
+
+done:
+  g_free (raw);
+  return res;
+}
+
+/* ----------------------------------------------------------------- rows */
+
+static GtkWidget *
+make_row (NutResult *r, int idx)
+{
+  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
+
+  GtkWidget *img = r->icon ? gtk_image_new_from_gicon (r->icon, GTK_ICON_SIZE_DND)
+                           : gtk_image_new_from_icon_name ("application-x-executable", GTK_ICON_SIZE_DND);
+  gtk_image_set_pixel_size (GTK_IMAGE (img), ICON_SIZE);
+  gtk_box_pack_start (GTK_BOX (box), img, FALSE, FALSE, 0);
+
+  GtkWidget *vb = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+  gtk_widget_set_valign (vb, GTK_ALIGN_CENTER);
+  GtkWidget *t = gtk_label_new (r->title);
+  gtk_label_set_xalign (GTK_LABEL (t), 0);
+  gtk_label_set_ellipsize (GTK_LABEL (t), PANGO_ELLIPSIZE_END);
+  gtk_style_context_add_class (gtk_widget_get_style_context (t), "nut-title");
+  gtk_box_pack_start (GTK_BOX (vb), t, FALSE, FALSE, 0);
+  if (r->subtitle && *r->subtitle)
+    {
+      GtkWidget *s = gtk_label_new (r->subtitle);
+      gtk_label_set_xalign (GTK_LABEL (s), 0);
+      gtk_label_set_ellipsize (GTK_LABEL (s), PANGO_ELLIPSIZE_MIDDLE);
+      gtk_style_context_add_class (gtk_widget_get_style_context (s), "nut-sub");
+      gtk_box_pack_start (GTK_BOX (vb), s, FALSE, FALSE, 0);
+    }
+  gtk_box_pack_start (GTK_BOX (box), vb, TRUE, TRUE, 0);
+
+  char *tag = idx < 9 ? g_strdup_printf ("%s  Alt+%d", kind_label (r->kind), idx + 1)
+                      : g_strdup (kind_label (r->kind));
+  GtkWidget *k = gtk_label_new (tag);
+  g_free (tag);
+  gtk_style_context_add_class (gtk_widget_get_style_context (k), "nut-tag");
+  gtk_box_pack_end (GTK_BOX (box), k, FALSE, FALSE, 0);
+
+  GtkWidget *row = gtk_list_box_row_new ();
+  gtk_container_add (GTK_CONTAINER (row), box);
+  gtk_widget_set_size_request (row, -1, ICON_SIZE + 12);
+  gtk_widget_show_all (row);
+  return row;
+}
+
+static void
+refresh (NutLauncher *l)
+{
+  GPtrArray *res = run_search (l, gtk_entry_get_text (GTK_ENTRY (l->entry)));
+
+  GList *children = gtk_container_get_children (GTK_CONTAINER (l->list));
+  for (GList *c = children; c; c = c->next)
+    gtk_widget_destroy (c->data);
+  g_list_free (children);
+
+  if (l->results)
+    g_ptr_array_unref (l->results);
+  l->results = res;
+
+  for (guint i = 0; i < res->len; i++)
+    gtk_list_box_insert (GTK_LIST_BOX (l->list), make_row (res->pdata[i], i), -1);
+
+  gboolean any = res->len > 0;
+  gtk_widget_set_visible (l->sep, any);
+  gtk_widget_set_visible (l->list, any);
+  if (any)
+    gtk_list_box_select_row (GTK_LIST_BOX (l->list),
+                             gtk_list_box_get_row_at_index (GTK_LIST_BOX (l->list), 0));
+}
+
+static int
+selected_index (NutLauncher *l)
+{
+  GtkListBoxRow *r = gtk_list_box_get_selected_row (GTK_LIST_BOX (l->list));
+  return r ? gtk_list_box_row_get_index (r) : -1;
+}
+
+static void
+move_selection (NutLauncher *l, int delta)
+{
+  if (!l->results || l->results->len == 0)
+    return;
+  int n = l->results->len;
+  int i = selected_index (l);
+  i = ((i < 0 ? 0 : i + delta) % n + n) % n;
+  GtkListBoxRow *row = gtk_list_box_get_row_at_index (GTK_LIST_BOX (l->list), i);
+  gtk_list_box_select_row (GTK_LIST_BOX (l->list), row);
+}
+
+/* --------------------------------------------------------------- actions */
+
+static GAppLaunchContext *
+launch_ctx (NutLauncher *l)
+{
+  GdkAppLaunchContext *ctx = gdk_display_get_app_launch_context (gtk_widget_get_display (l->win));
+  gdk_app_launch_context_set_timestamp (ctx, gtk_get_current_event_time ());
+  return G_APP_LAUNCH_CONTEXT (ctx);
+}
+
+static void
+spawn_shell (const char *cmd, gboolean terminal)
+{
+  GError *err = NULL;
+  if (terminal)
+    {
+      char *script = g_strdup_printf ("%s; exec \"${SHELL:-/bin/sh}\"", cmd);
+      const char *argv[] = { "exo-open", "--launch", "TerminalEmulator", "sh", "-c", script, NULL };
+      if (!g_spawn_async (g_get_home_dir (), (char **) argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err))
+        {
+          g_clear_error (&err);
+          const char *argv2[] = { "x-terminal-emulator", "-e", "sh", "-c", script, NULL };
+          g_spawn_async (g_get_home_dir (), (char **) argv2, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err);
+        }
+      g_free (script);
+    }
+  else
+    {
+      const char *argv[] = { "/bin/sh", "-c", cmd, NULL };
+      g_spawn_async (g_get_home_dir (), (char **) argv, NULL, 0, NULL, NULL, NULL, &err);
+    }
+  if (err)
+    {
+      g_warning ("nut-launcher: %s", err->message);
+      g_error_free (err);
+    }
+}
+
+static void
+open_uri (NutLauncher *l, const char *uri)
+{
+  GError *err = NULL;
+  GAppLaunchContext *ctx = launch_ctx (l);
+  if (!g_app_info_launch_default_for_uri (uri, ctx, &err))
+    {
+      g_warning ("nut-launcher: cannot open %s: %s", uri, err->message);
+      g_error_free (err);
+    }
+  g_object_unref (ctx);
+}
+
+static void
+open_path (NutLauncher *l, const char *path)
+{
+  char *uri = g_filename_to_uri (path, NULL, NULL);
+  if (uri)
+    open_uri (l, uri);
+  g_free (uri);
+}
+
+static void
+activate (NutLauncher *l, int idx, GdkModifierType mods)
+{
+  if (!l->results || idx < 0 || (guint) idx >= l->results->len)
+    return;
+  NutResult *r = l->results->pdata[idx];
+  gboolean shift = (mods & GDK_SHIFT_MASK) != 0;
+  gboolean ctrl = (mods & GDK_CONTROL_MASK) != 0;
+
+  switch (r->kind)
+    {
+    case NUT_KIND_APP:
+      {
+        GError *err = NULL;
+        GAppLaunchContext *ctx = launch_ctx (l);
+        if (!g_app_info_launch (r->app, NULL, ctx, &err))
+          {
+            g_warning ("nut-launcher: %s", err->message);
+            g_error_free (err);
+          }
+        g_object_unref (ctx);
+        nut_history_bump (r->data);
+        break;
+      }
+    case NUT_KIND_CALC:
+      gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_CLIPBOARD), r->data, -1);
+      gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_PRIMARY), r->data, -1);
+      break;
+    case NUT_KIND_SYS:
+      spawn_shell (r->data, FALSE);
+      break;
+    case NUT_KIND_URL:
+      open_uri (l, r->data);
+      break;
+    case NUT_KIND_FILE:
+    case NUT_KIND_DIR:
+      if (ctrl)
+        {
+          char *dir = g_path_get_dirname (r->data);
+          open_path (l, dir);
+          g_free (dir);
+        }
+      else
+        open_path (l, r->data);
+      break;
+    case NUT_KIND_CMD:
+      spawn_shell (r->data, shift);
+      break;
+    case NUT_KIND_WEB:
+      {
+        char *q = g_uri_escape_string (r->data, NULL, FALSE);
+        const char *tmpl = l->web_tmpl && strstr (l->web_tmpl, "%s") ? l->web_tmpl
+                           : "https://www.google.com/search?q=%s";
+        GString *u = g_string_new (tmpl);
+        g_string_replace (u, "%s", q, 1);
+        open_uri (l, u->str);
+        g_string_free (u, TRUE);
+        g_free (q);
+        break;
+      }
+    }
+  nut_launcher_hide (l);
+}
+
+static void
+complete_path (NutLauncher *l)
+{
+  int i = selected_index (l);
+  if (i < 0)
+    return;
+  NutResult *r = l->results->pdata[i];
+  if (r->kind != NUT_KIND_FILE && r->kind != NUT_KIND_DIR)
+    return;
+  char *t = g_strconcat (r->data, r->kind == NUT_KIND_DIR ? "/" : "", NULL);
+  const char *home = g_get_home_dir ();
+  size_t hl = strlen (home);
+  const char *cur = gtk_entry_get_text (GTK_ENTRY (l->entry));
+  char *show = (cur[0] == '~' && strncmp (t, home, hl) == 0) ? g_strconcat ("~", t + hl, NULL)
+                                                             : g_strdup (t);
+  gtk_entry_set_text (GTK_ENTRY (l->entry), show);
+  gtk_editable_set_position (GTK_EDITABLE (l->entry), -1);
+  g_free (show);
+  g_free (t);
+}
+
+/* ---------------------------------------------------------------- signals */
+
+static gboolean
+on_key (GtkWidget *w, GdkEventKey *ev, NutLauncher *l)
+{
+  GdkModifierType mods = ev->state & gtk_accelerator_get_default_mod_mask ();
+
+  switch (ev->keyval)
+    {
+    case GDK_KEY_Escape:
+      nut_launcher_hide (l);
+      return TRUE;
+    case GDK_KEY_Down:
+    case GDK_KEY_KP_Down:
+      move_selection (l, 1);
+      return TRUE;
+    case GDK_KEY_Up:
+    case GDK_KEY_KP_Up:
+      move_selection (l, -1);
+      return TRUE;
+    case GDK_KEY_Tab:
+      if (l->path_mode)
+        complete_path (l);
+      else
+        move_selection (l, 1);
+      return TRUE;
+    case GDK_KEY_ISO_Left_Tab:
+      move_selection (l, -1);
+      return TRUE;
+    case GDK_KEY_Return:
+    case GDK_KEY_KP_Enter:
+    case GDK_KEY_ISO_Enter:
+      activate (l, selected_index (l), mods);
+      return TRUE;
+    }
+
+  if (mods == GDK_CONTROL_MASK && (ev->keyval == GDK_KEY_n || ev->keyval == GDK_KEY_j))
+    {
+      move_selection (l, 1);
+      return TRUE;
+    }
+  if (mods == GDK_CONTROL_MASK && (ev->keyval == GDK_KEY_p || ev->keyval == GDK_KEY_k))
+    {
+      move_selection (l, -1);
+      return TRUE;
+    }
+  if (mods == GDK_MOD1_MASK && ev->keyval >= GDK_KEY_1 && ev->keyval <= GDK_KEY_9)
+    {
+      activate (l, ev->keyval - GDK_KEY_1, 0);
+      return TRUE;
+    }
+  return FALSE;
+}
+
+static void
+on_changed (GtkEditable *e, NutLauncher *l)
+{
+  refresh (l);
+}
+
+static void
+on_row_activated (GtkListBox *box, GtkListBoxRow *row, NutLauncher *l)
+{
+  GdkModifierType mods = 0;
+  gtk_get_current_event_state (&mods);
+  activate (l, gtk_list_box_row_get_index (row), mods & gtk_accelerator_get_default_mod_mask ());
+}
+
+static gboolean
+on_focus_out (GtkWidget *w, GdkEventFocus *ev, NutLauncher *l)
+{
+  /* The hotkey daemon may briefly hold focus right after we appear */
+  if (g_get_monotonic_time () - l->shown_at < 250 * 1000)
+    {
+      gtk_window_present_with_time (GTK_WINDOW (l->win),
+                                    gdk_x11_get_server_time (gtk_widget_get_window (l->win)));
+      return FALSE;
+    }
+  nut_launcher_hide (l);
+  return FALSE;
+}
+
+static gboolean
+on_delete (GtkWidget *w, GdkEvent *ev, NutLauncher *l)
+{
+  nut_launcher_hide (l);
+  return TRUE;
+}
+
+/* With a compositor the window keeps a constant size (tall enough for all
+ * rows) so the entry never moves while results change; the window shape is
+ * clipped to the visible frame so the empty part is neither drawn, blurred
+ * by the compositor, nor clickable. Without one we fall back to shrink-to-fit. */
+static gboolean
+is_composited (NutLauncher *l)
+{
+  return gdk_screen_is_composited (gtk_widget_get_screen (l->win));
+}
+
+static void
+measure_fixed_height (NutLauncher *l)
+{
+  if (l->fixed_h > 0)
+    return;
+  NutResult *sample = nut_result_new (NUT_KIND_APP, 0, "Sample", "Sample subtitle", NULL, NULL);
+  GList *children = gtk_container_get_children (GTK_CONTAINER (l->list));
+  gboolean sep_vis = gtk_widget_get_visible (l->sep), list_vis = gtk_widget_get_visible (l->list);
+  gtk_widget_show (l->sep);
+  gtk_widget_show (l->list);
+  GtkWidget *rows[MAX_ROWS];
+  int have = g_list_length (children);
+  for (int i = have; i < MAX_ROWS; i++)
+    {
+      rows[i] = make_row (sample, i);
+      gtk_list_box_insert (GTK_LIST_BOX (l->list), rows[i], -1);
+    }
+  int nat = 0;
+  gtk_widget_get_preferred_height (l->frame, NULL, &nat);
+  for (int i = have; i < MAX_ROWS; i++)
+    gtk_widget_destroy (rows[i]);
+  gtk_widget_set_visible (l->sep, sep_vis);
+  gtk_widget_set_visible (l->list, list_vis);
+  g_list_free (children);
+  nut_result_free (sample);
+  l->fixed_h = nat;
+}
+
+static void
+on_frame_allocate (GtkWidget *frame, GdkRectangle *a, NutLauncher *l)
+{
+  if (!is_composited (l))
+    {
+      gtk_widget_shape_combine_region (l->win, NULL);
+      return;
+    }
+  cairo_rectangle_int_t r = { a->x, a->y, a->width, a->height };
+  cairo_region_t *reg = cairo_region_create_rectangle (&r);
+  gtk_widget_shape_combine_region (l->win, reg);
+  cairo_region_destroy (reg);
+}
+
+static void
+update_composited (GdkScreen *screen, NutLauncher *l)
+{
+  GtkStyleContext *sc = gtk_widget_get_style_context (l->frame);
+  if (gdk_screen_is_composited (screen))
+    {
+      gtk_style_context_remove_class (sc, "flat");
+      measure_fixed_height (l);
+      gtk_widget_set_size_request (l->outer, -1, l->fixed_h);
+    }
+  else
+    {
+      gtk_style_context_add_class (sc, "flat");
+      gtk_widget_set_size_request (l->outer, -1, -1);
+      gtk_widget_shape_combine_region (l->win, NULL);
+    }
+}
+
+static void
+update_entry_icon (GtkWidget *entry, NutLauncher *l)
+{
+  GIcon *ic = nut_icon_new_for_mode (NUT_ICON_AUTO, entry);
+  gtk_entry_set_icon_from_gicon (GTK_ENTRY (entry), GTK_ENTRY_ICON_PRIMARY, ic);
+  g_object_unref (ic);
+}
+
+/* ----------------------------------------------------------------- public */
+
+NutLauncher *
+nut_launcher_new (void)
+{
+  NutLauncher *l = g_new0 (NutLauncher, 1);
+
+  GtkCssProvider *p = gtk_css_provider_new ();
+  gtk_css_provider_load_from_data (p, css, -1, NULL);
+  gtk_style_context_add_provider_for_screen (gdk_screen_get_default (), GTK_STYLE_PROVIDER (p),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_unref (p);
+
+  l->win = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+  GtkWindow *win = GTK_WINDOW (l->win);
+  gtk_window_set_title (win, "nut-launcher");
+  gtk_window_set_decorated (win, FALSE);
+  gtk_window_set_resizable (win, FALSE);
+  gtk_window_set_skip_taskbar_hint (win, TRUE);
+  gtk_window_set_skip_pager_hint (win, TRUE);
+  gtk_window_set_keep_above (win, TRUE);
+  gtk_window_set_type_hint (win, GDK_WINDOW_TYPE_HINT_DIALOG);
+  gtk_window_stick (win);
+  gtk_style_context_add_class (gtk_widget_get_style_context (l->win), "nut-launcher");
+
+  GdkScreen *screen = gtk_widget_get_screen (l->win);
+  GdkVisual *rgba = gdk_screen_get_rgba_visual (screen);
+  if (rgba)
+    {
+      gtk_widget_set_visual (l->win, rgba);
+      gtk_widget_set_app_paintable (l->win, TRUE);
+    }
+
+  l->outer = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+  gtk_container_add (GTK_CONTAINER (l->win), l->outer);
+
+  GtkWidget *frame = l->frame = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
+  gtk_style_context_add_class (gtk_widget_get_style_context (frame), "nut-frame");
+  gtk_widget_set_size_request (frame, WIN_WIDTH, -1);
+  gtk_widget_set_valign (frame, GTK_ALIGN_START);
+  gtk_box_pack_start (GTK_BOX (l->outer), frame, FALSE, FALSE, 0);
+
+  l->entry = gtk_entry_new ();
+  gtk_entry_set_placeholder_text (GTK_ENTRY (l->entry), "検索  ( >コマンド  ?Web  ~/パス  =計算 )");
+  gtk_entry_set_has_frame (GTK_ENTRY (l->entry), FALSE);
+  gtk_style_context_add_class (gtk_widget_get_style_context (l->entry), "nut-entry");
+  gtk_box_pack_start (GTK_BOX (frame), l->entry, FALSE, FALSE, 0);
+
+  l->sep = gtk_separator_new (GTK_ORIENTATION_HORIZONTAL);
+  gtk_box_pack_start (GTK_BOX (frame), l->sep, FALSE, FALSE, 0);
+
+  l->list = gtk_list_box_new ();
+  gtk_list_box_set_selection_mode (GTK_LIST_BOX (l->list), GTK_SELECTION_BROWSE);
+  gtk_list_box_set_activate_on_single_click (GTK_LIST_BOX (l->list), TRUE);
+  gtk_widget_set_can_focus (l->list, FALSE);
+  gtk_style_context_add_class (gtk_widget_get_style_context (l->list), "nut-list");
+  gtk_box_pack_start (GTK_BOX (frame), l->list, FALSE, FALSE, 0);
+
+  g_signal_connect (l->entry, "changed", G_CALLBACK (on_changed), l);
+  g_signal_connect (l->win, "key-press-event", G_CALLBACK (on_key), l);
+  g_signal_connect (l->win, "focus-out-event", G_CALLBACK (on_focus_out), l);
+  g_signal_connect (l->win, "delete-event", G_CALLBACK (on_delete), l);
+  g_signal_connect (l->list, "row-activated", G_CALLBACK (on_row_activated), l);
+  g_signal_connect (screen, "composited-changed", G_CALLBACK (update_composited), l);
+  g_signal_connect (frame, "size-allocate", G_CALLBACK (on_frame_allocate), l);
+  g_signal_connect (l->entry, "style-updated", G_CALLBACK (update_entry_icon), l);
+
+  gtk_widget_show_all (l->outer);
+  update_entry_icon (l->entry, l);
+  gtk_widget_hide (l->sep);
+  gtk_widget_hide (l->list);
+  update_composited (screen, l);
+
+  nut_history_load ();
+  nut_apps_init ();
+  return l;
+}
+
+void
+nut_launcher_free (NutLauncher *l)
+{
+  if (!l)
+    return;
+  g_signal_handlers_disconnect_by_data (gtk_widget_get_screen (l->win), l);
+  gtk_widget_destroy (l->win);
+  if (l->results)
+    g_ptr_array_unref (l->results);
+  g_free (l->web_tmpl);
+  g_free (l);
+}
+
+void
+nut_launcher_set_web_url (NutLauncher *l, const char *tmpl)
+{
+  g_free (l->web_tmpl);
+  l->web_tmpl = g_strdup (tmpl);
+}
+
+static void
+place (NutLauncher *l)
+{
+  GdkDisplay *disp = gtk_widget_get_display (l->win);
+  GdkSeat *seat = gdk_display_get_default_seat (disp);
+  int px = 0, py = 0;
+  gdk_device_get_position (gdk_seat_get_pointer (seat), NULL, &px, &py);
+  GdkMonitor *mon = gdk_display_get_monitor_at_point (disp, px, py);
+  GdkRectangle wa;
+  gdk_monitor_get_workarea (mon, &wa);
+
+  int w = 0, h = 0;
+  gtk_widget_get_preferred_width (l->win, NULL, &w);
+  gtk_widget_get_preferred_height (l->win, NULL, &h);
+  int y = wa.y + wa.height * 22 / 100;
+  y = MAX (wa.y, MIN (y, wa.y + wa.height - h));
+  gtk_window_move (GTK_WINDOW (l->win), wa.x + (wa.width - w) / 2, y);
+}
+
+void
+nut_launcher_show (NutLauncher *l)
+{
+  if (gtk_widget_get_visible (l->win))
+    {
+      gtk_window_present_with_time (GTK_WINDOW (l->win),
+                                    gdk_x11_get_server_time (gtk_widget_get_window (l->win)));
+      return;
+    }
+  nut_apps_init ();       /* rebuilds only if .desktop files changed */
+  nut_files_refresh (FALSE);
+
+  /* keep the last query (selected) like Spotlight, but refresh results */
+  refresh (l);
+  place (l);
+  gtk_widget_realize (l->win);
+  l->shown_at = g_get_monotonic_time ();
+  gtk_widget_show (l->win);
+  gtk_window_present_with_time (GTK_WINDOW (l->win),
+                                gdk_x11_get_server_time (gtk_widget_get_window (l->win)));
+  gtk_widget_grab_focus (l->entry);
+  gtk_editable_select_region (GTK_EDITABLE (l->entry), 0, -1);
+}
+
+void
+nut_launcher_hide (NutLauncher *l)
+{
+  if (!gtk_widget_get_visible (l->win))
+    return;
+  l->hidden_at = g_get_monotonic_time ();
+  gtk_widget_hide (l->win);
+}
+
+gboolean
+nut_launcher_recently_hidden (NutLauncher *l)
+{
+  return g_get_monotonic_time () - l->hidden_at < 300 * 1000;
+}
+
+void
+nut_launcher_toggle (NutLauncher *l)
+{
+  if (gtk_widget_get_visible (l->win))
+    nut_launcher_hide (l);
+  else
+    nut_launcher_show (l);
+}
+
+void
+nut_launcher_set_text (NutLauncher *l, const char *text)
+{
+  gtk_entry_set_text (GTK_ENTRY (l->entry), text);
+  gtk_editable_set_position (GTK_EDITABLE (l->entry), -1);
+}

@@ -1,0 +1,550 @@
+/* xfce4-panel plugin glue: panel button, hotkey registration, settings. */
+#include "nut.h"
+#include <libxfce4panel/libxfce4panel.h>
+#include <libxfce4util/libxfce4util.h>
+#include <xfconf/xfconf.h>
+#include <string.h>
+
+#define PLUGIN_NAME     "nut-launcher"
+#define POPUP_COMMAND   "xfce4-panel --plugin-event=" PLUGIN_NAME ":popup:bool:true"
+#define DEFAULT_ACCEL   "<Super>space"
+#define DEFAULT_WEB     "https://www.google.com/search?q=%s"
+#define SHORTCUTS_CH    "xfce4-keyboard-shortcuts"
+
+typedef struct {
+  XfcePanelPlugin *plugin;
+  GtkWidget *button;
+  GtkWidget *image;
+  NutLauncher *launcher;
+  gboolean xfconf_ok;
+
+  char *web_url;
+  gboolean file_search;
+  NutIconColor icon_color;
+
+  /* settings dialog */
+  GtkWidget *dialog;
+  GtkWidget *accel_button;
+  GtkWidget *accel_status;
+  gboolean capturing;
+} Nut;
+
+/* ------------------------------------------------------------ shortcuts */
+
+static XfconfChannel *
+shortcuts_channel (Nut *n)
+{
+  return n->xfconf_ok ? xfconf_channel_get (SHORTCUTS_CH) : NULL;
+}
+
+/* Find the accelerator currently bound to our popup command, if any. */
+static char *
+current_accel (Nut *n)
+{
+  XfconfChannel *ch = shortcuts_channel (n);
+  if (!ch)
+    return NULL;
+  char *found = NULL;
+  GHashTable *props = xfconf_channel_get_properties (ch, "/commands/custom");
+  if (props)
+    {
+      GHashTableIter it;
+      gpointer k, v;
+      g_hash_table_iter_init (&it, props);
+      while (g_hash_table_iter_next (&it, &k, &v))
+        {
+          GValue *val = v;
+          if (G_VALUE_HOLDS_STRING (val) && g_strcmp0 (g_value_get_string (val), POPUP_COMMAND) == 0)
+            {
+              found = g_strdup ((const char *) k + strlen ("/commands/custom/"));
+              break;
+            }
+        }
+      g_hash_table_destroy (props);
+    }
+  return found;
+}
+
+static void
+remove_our_shortcuts (Nut *n)
+{
+  char *a;
+  XfconfChannel *ch = shortcuts_channel (n);
+  if (!ch)
+    return;
+  while ((a = current_accel (n)))
+    {
+      char *prop = g_strconcat ("/commands/custom/", a, NULL);
+      xfconf_channel_reset_property (ch, prop, FALSE);
+      g_free (prop);
+      g_free (a);
+    }
+}
+
+/* Returns the description of what `accel` is already bound to, or NULL. */
+static char *
+accel_conflict (Nut *n, const char *accel)
+{
+  XfconfChannel *ch = shortcuts_channel (n);
+  if (!ch)
+    return NULL;
+  char *p1 = g_strconcat ("/commands/custom/", accel, NULL);
+  char *p2 = g_strconcat ("/xfwm4/custom/", accel, NULL);
+  char *res = NULL;
+  if (xfconf_channel_has_property (ch, p1))
+    {
+      char *v = xfconf_channel_get_string (ch, p1, NULL);
+      if (g_strcmp0 (v, POPUP_COMMAND) != 0)
+        res = g_strdup_printf ("コマンド「%s」", v ? v : "");
+      g_free (v);
+    }
+  else if (xfconf_channel_has_property (ch, p2))
+    {
+      char *v = xfconf_channel_get_string (ch, p2, NULL);
+      res = g_strdup_printf ("ウィンドウ操作「%s」", v ? v : "");
+      g_free (v);
+    }
+  g_free (p1);
+  g_free (p2);
+  return res;
+}
+
+static gboolean
+set_accel (Nut *n, const char *accel)
+{
+  XfconfChannel *ch = shortcuts_channel (n);
+  if (!ch)
+    return FALSE;
+  remove_our_shortcuts (n);
+  if (!accel || !*accel)
+    return TRUE;
+  char *prop = g_strconcat ("/commands/custom/", accel, NULL);
+  gboolean ok = xfconf_channel_set_string (ch, prop, POPUP_COMMAND);
+  g_free (prop);
+  return ok;
+}
+
+/* ---------------------------------------------------------- settings rc */
+
+static void
+load_settings (Nut *n)
+{
+  n->web_url = g_strdup (DEFAULT_WEB);
+  n->file_search = TRUE;
+  gboolean first_run = TRUE;
+
+  char *file = xfce_panel_plugin_lookup_rc_file (n->plugin);
+  if (file)
+    {
+      XfceRc *rc = xfce_rc_simple_open (file, TRUE);
+      if (rc)
+        {
+          g_free (n->web_url);
+          n->web_url = g_strdup (xfce_rc_read_entry (rc, "web_url", DEFAULT_WEB));
+          n->file_search = xfce_rc_read_bool_entry (rc, "file_search", TRUE);
+          n->icon_color = CLAMP (xfce_rc_read_int_entry (rc, "icon_color", NUT_ICON_AUTO),
+                                 NUT_ICON_AUTO, NUT_ICON_BLACK);
+          first_run = !xfce_rc_read_bool_entry (rc, "initialized", FALSE);
+          xfce_rc_close (rc);
+        }
+      g_free (file);
+    }
+
+  if (first_run)
+    {
+      /* register the default hotkey once, unless it is taken already */
+      char *cur = current_accel (n);
+      char *conflict = accel_conflict (n, DEFAULT_ACCEL);
+      if (!cur && !conflict)
+        set_accel (n, DEFAULT_ACCEL);
+      g_free (cur);
+      g_free (conflict);
+    }
+}
+
+static void
+save_settings (Nut *n)
+{
+  char *file = xfce_panel_plugin_save_location (n->plugin, TRUE);
+  if (!file)
+    return;
+  XfceRc *rc = xfce_rc_simple_open (file, FALSE);
+  g_free (file);
+  if (!rc)
+    return;
+  xfce_rc_write_entry (rc, "web_url", n->web_url);
+  xfce_rc_write_bool_entry (rc, "file_search", n->file_search);
+  xfce_rc_write_int_entry (rc, "icon_color", n->icon_color);
+  xfce_rc_write_bool_entry (rc, "initialized", TRUE);
+  xfce_rc_close (rc);
+}
+
+static void
+update_panel_icon (Nut *n)
+{
+  if (!n->image)
+    return;
+  /* AUTO follows the panel button's text colour (white on dark panels) */
+  GIcon *ic = nut_icon_new_for_mode (n->icon_color, n->button);
+  gtk_image_set_from_gicon (GTK_IMAGE (n->image), ic, GTK_ICON_SIZE_BUTTON);
+  gtk_image_set_pixel_size (GTK_IMAGE (n->image), xfce_panel_plugin_get_icon_size (n->plugin));
+  g_object_unref (ic);
+}
+
+static void
+on_button_style_updated (GtkWidget *w, Nut *n)
+{
+  if (n->icon_color == NUT_ICON_AUTO)
+    update_panel_icon (n);
+}
+
+static void
+apply_settings (Nut *n)
+{
+  update_panel_icon (n);
+  nut_files_set_enabled (n->file_search);
+  if (n->launcher)
+    nut_launcher_set_web_url (n->launcher, n->web_url);
+}
+
+/* ------------------------------------------------------------- launcher */
+
+static NutLauncher *
+get_launcher (Nut *n)
+{
+  if (!n->launcher)
+    {
+      n->launcher = nut_launcher_new ();
+      nut_launcher_set_web_url (n->launcher, n->web_url);
+    }
+  return n->launcher;
+}
+
+static gboolean
+prewarm (gpointer data)
+{
+  Nut *n = data;
+  get_launcher (n);
+  nut_files_refresh (FALSE);
+  return G_SOURCE_REMOVE;
+}
+
+static void
+on_button_clicked (GtkButton *b, Nut *n)
+{
+  NutLauncher *l = get_launcher (n);
+  /* a click outside the popup hides it via focus-out first; don't reopen */
+  if (nut_launcher_recently_hidden (l))
+    return;
+  nut_launcher_toggle (l);
+}
+
+static gboolean
+on_remote_event (XfcePanelPlugin *plugin, const char *name, const GValue *value, Nut *n)
+{
+  if (g_strcmp0 (name, "popup") != 0)
+    return FALSE;
+  nut_launcher_toggle (get_launcher (n));
+  return TRUE;
+}
+
+static gboolean
+on_size_changed (XfcePanelPlugin *plugin, int size, Nut *n)
+{
+  size /= xfce_panel_plugin_get_nrows (plugin);
+  gtk_widget_set_size_request (n->button, size, size);
+  update_panel_icon (n);
+  return TRUE;
+}
+
+/* ------------------------------------------------------- settings dialog */
+
+static void
+update_accel_label (Nut *n)
+{
+  char *a = current_accel (n);
+  if (a)
+    {
+      guint key;
+      GdkModifierType mods;
+      gtk_accelerator_parse (a, &key, &mods);
+      char *label = gtk_accelerator_get_label (key, mods);
+      gtk_button_set_label (GTK_BUTTON (n->accel_button), label);
+      g_free (label);
+    }
+  else
+    gtk_button_set_label (GTK_BUTTON (n->accel_button), "(未設定)");
+  g_free (a);
+}
+
+static void
+stop_capture (Nut *n)
+{
+  if (!n->capturing)
+    return;
+  n->capturing = FALSE;
+  gdk_seat_ungrab (gdk_display_get_default_seat (gtk_widget_get_display (n->dialog)));
+  update_accel_label (n);
+}
+
+static gboolean
+on_capture_key (GtkWidget *w, GdkEventKey *ev, Nut *n)
+{
+  if (!n->capturing)
+    return FALSE;
+  if (ev->is_modifier)
+    return TRUE;
+
+  GdkModifierType mods = ev->state & gtk_accelerator_get_default_mod_mask ();
+  guint key = gdk_keyval_to_lower (ev->keyval);
+
+  if (key == GDK_KEY_Escape && !mods)
+    {
+      stop_capture (n);
+      gtk_label_set_text (GTK_LABEL (n->accel_status), "");
+      return TRUE;
+    }
+  if (key == GDK_KEY_BackSpace && !mods)
+    {
+      stop_capture (n);
+      set_accel (n, NULL);
+      update_accel_label (n);
+      gtk_label_set_text (GTK_LABEL (n->accel_status), "ショートカットを解除しました");
+      return TRUE;
+    }
+
+  char *accel = gtk_accelerator_name (key, mods);
+  stop_capture (n);
+  char *conflict = accel_conflict (n, accel);
+  if (conflict)
+    {
+      char *msg = g_strdup_printf ("%s は既に %s に割り当てられています", accel, conflict);
+      gtk_label_set_text (GTK_LABEL (n->accel_status), msg);
+      g_free (msg);
+      g_free (conflict);
+    }
+  else if (set_accel (n, accel))
+    {
+      update_accel_label (n);
+      gtk_label_set_text (GTK_LABEL (n->accel_status), "設定しました");
+    }
+  else
+    gtk_label_set_text (GTK_LABEL (n->accel_status), "設定に失敗しました");
+  g_free (accel);
+  return TRUE;
+}
+
+static void
+on_accel_clicked (GtkButton *b, Nut *n)
+{
+  if (!n->xfconf_ok)
+    return;
+  GdkSeat *seat = gdk_display_get_default_seat (gtk_widget_get_display (n->dialog));
+  if (gdk_seat_grab (seat, gtk_widget_get_window (n->dialog), GDK_SEAT_CAPABILITY_KEYBOARD,
+                     FALSE, NULL, NULL, NULL, NULL) != GDK_GRAB_SUCCESS)
+    {
+      gtk_label_set_text (GTK_LABEL (n->accel_status), "キーボードを取得できませんでした");
+      return;
+    }
+  n->capturing = TRUE;
+  gtk_button_set_label (b, "キーを押してください… (Esc: 取消 / BackSpace: 解除)");
+}
+
+static void
+on_web_changed (GtkEntry *e, Nut *n)
+{
+  g_free (n->web_url);
+  n->web_url = g_strdup (gtk_entry_get_text (e));
+}
+
+static void
+on_files_toggled (GtkToggleButton *t, Nut *n)
+{
+  n->file_search = gtk_toggle_button_get_active (t);
+}
+
+static void
+on_icon_color_changed (GtkComboBox *c, Nut *n)
+{
+  n->icon_color = gtk_combo_box_get_active (c);
+  update_panel_icon (n);
+}
+
+static void
+on_dialog_response (GtkDialog *d, int resp, Nut *n)
+{
+  stop_capture (n);
+  if (!strstr (n->web_url, "%s"))
+    {
+      g_free (n->web_url);
+      n->web_url = g_strdup (DEFAULT_WEB);
+    }
+  save_settings (n);
+  apply_settings (n);
+  nut_files_refresh (FALSE);
+  gtk_widget_destroy (GTK_WIDGET (d));
+  n->dialog = NULL;
+  xfce_panel_plugin_unblock_menu (n->plugin);
+}
+
+static GtkWidget *
+grid_label (const char *text)
+{
+  GtkWidget *l = gtk_label_new (text);
+  gtk_label_set_xalign (GTK_LABEL (l), 0);
+  return l;
+}
+
+static void
+on_configure (XfcePanelPlugin *plugin, Nut *n)
+{
+  if (n->dialog)
+    {
+      gtk_window_present (GTK_WINDOW (n->dialog));
+      return;
+    }
+  xfce_panel_plugin_block_menu (plugin);
+
+  n->dialog = gtk_dialog_new_with_buttons ("Nut Launcher の設定",
+                                           GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (plugin))),
+                                           GTK_DIALOG_DESTROY_WITH_PARENT,
+                                           "閉じる", GTK_RESPONSE_CLOSE, NULL);
+  gtk_window_set_icon_name (GTK_WINDOW (n->dialog), "nut-launcher-symbolic");
+  gtk_window_set_position (GTK_WINDOW (n->dialog), GTK_WIN_POS_CENTER);
+
+  GtkWidget *grid = gtk_grid_new ();
+  gtk_grid_set_row_spacing (GTK_GRID (grid), 8);
+  gtk_grid_set_column_spacing (GTK_GRID (grid), 12);
+  gtk_container_set_border_width (GTK_CONTAINER (grid), 12);
+  gtk_box_pack_start (GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (n->dialog))), grid, TRUE, TRUE, 0);
+
+  gtk_grid_attach (GTK_GRID (grid), grid_label ("ショートカット:"), 0, 0, 1, 1);
+  n->accel_button = gtk_button_new ();
+  gtk_widget_set_hexpand (n->accel_button, TRUE);
+  gtk_widget_set_sensitive (n->accel_button, n->xfconf_ok);
+  g_signal_connect (n->accel_button, "clicked", G_CALLBACK (on_accel_clicked), n);
+  gtk_grid_attach (GTK_GRID (grid), n->accel_button, 1, 0, 1, 1);
+  update_accel_label (n);
+
+  n->accel_status = gtk_label_new (n->xfconf_ok ? "" : "xfconf に接続できません");
+  gtk_label_set_xalign (GTK_LABEL (n->accel_status), 0);
+  gtk_style_context_add_class (gtk_widget_get_style_context (n->accel_status), "dim-label");
+  gtk_grid_attach (GTK_GRID (grid), n->accel_status, 1, 1, 1, 1);
+
+  gtk_grid_attach (GTK_GRID (grid), grid_label ("Web 検索 URL:"), 0, 2, 1, 1);
+  GtkWidget *web = gtk_entry_new ();
+  gtk_entry_set_text (GTK_ENTRY (web), n->web_url);
+  gtk_widget_set_tooltip_text (web, "%s が検索語に置き換えられます");
+  gtk_entry_set_width_chars (GTK_ENTRY (web), 40);
+  g_signal_connect (web, "changed", G_CALLBACK (on_web_changed), n);
+  gtk_grid_attach (GTK_GRID (grid), web, 1, 2, 1, 1);
+
+  gtk_grid_attach (GTK_GRID (grid), grid_label ("パネルアイコンの色:"), 0, 3, 1, 1);
+  GtkWidget *color = gtk_combo_box_text_new ();
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), "自動 (パネルの文字色)");
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), "白");
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (color), "黒");
+  gtk_combo_box_set_active (GTK_COMBO_BOX (color), n->icon_color);
+  g_signal_connect (color, "changed", G_CALLBACK (on_icon_color_changed), n);
+  gtk_grid_attach (GTK_GRID (grid), color, 1, 3, 1, 1);
+
+  GtkWidget *files = gtk_check_button_new_with_label ("ホームフォルダ内のファイルを検索する");
+  gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (files), n->file_search);
+  g_signal_connect (files, "toggled", G_CALLBACK (on_files_toggled), n);
+  gtk_grid_attach (GTK_GRID (grid), files, 0, 4, 2, 1);
+
+  GtkWidget *help = gtk_label_new (
+    "使い方:  ↑↓/Tab で選択・Enter で実行・Alt+数字 で直接実行・Esc で閉じる\n"
+    "  >コマンド  シェルコマンドを実行 (Shift+Enter で端末内)\n"
+    "  ?語句      Web 検索\n"
+    "  ~/ や /    パス補完 (Tab で補完)\n"
+    "  1+2*3      計算 (Enter で結果をコピー)\n"
+    "  ファイル選択中に Ctrl+Enter で親フォルダを開く");
+  gtk_label_set_xalign (GTK_LABEL (help), 0);
+  gtk_style_context_add_class (gtk_widget_get_style_context (help), "dim-label");
+  gtk_grid_attach (GTK_GRID (grid), help, 0, 5, 2, 1);
+
+  g_signal_connect (n->dialog, "key-press-event", G_CALLBACK (on_capture_key), n);
+  g_signal_connect (n->dialog, "response", G_CALLBACK (on_dialog_response), n);
+  gtk_widget_show_all (n->dialog);
+}
+
+static void
+on_about (XfcePanelPlugin *plugin, Nut *n)
+{
+  gtk_show_about_dialog (NULL,
+                         "program-name", "Nut Launcher",
+                         "comments", "Spotlight 風のアプリランチャー",
+                         "logo-icon-name", "nut-launcher-symbolic",
+                         "version", "0.1.0",
+                         "license-type", GTK_LICENSE_GPL_2_0,
+                         NULL);
+}
+
+/* ------------------------------------------------------------ lifecycle */
+
+static void
+on_free_data (XfcePanelPlugin *plugin, Nut *n)
+{
+  if (n->dialog)
+    gtk_widget_destroy (n->dialog);
+  nut_launcher_free (n->launcher);
+  nut_files_shutdown ();
+  nut_apps_shutdown ();
+  g_free (n->web_url);
+  if (n->xfconf_ok)
+    xfconf_shutdown ();
+  g_free (n);
+}
+
+static void
+on_removed (XfcePanelPlugin *plugin, Nut *n)
+{
+  /* plugin deleted from the panel: drop our hotkey too */
+  remove_our_shortcuts (n);
+}
+
+static void
+construct (XfcePanelPlugin *plugin)
+{
+  Nut *n = g_new0 (Nut, 1);
+  n->plugin = plugin;
+
+  GError *err = NULL;
+  n->xfconf_ok = xfconf_init (&err);
+  if (!n->xfconf_ok)
+    {
+      g_warning ("nut-launcher: xfconf: %s", err ? err->message : "?");
+      g_clear_error (&err);
+    }
+
+  load_settings (n);
+  save_settings (n);
+
+  n->button = xfce_panel_create_button ();
+  gtk_widget_set_tooltip_text (n->button, "Nut Launcher");
+  n->image = gtk_image_new ();
+  g_signal_connect (n->button, "style-updated", G_CALLBACK (on_button_style_updated), n);
+  gtk_container_add (GTK_CONTAINER (n->button), n->image);
+  gtk_container_add (GTK_CONTAINER (plugin), n->button);
+  xfce_panel_plugin_add_action_widget (plugin, n->button);
+  xfce_panel_plugin_set_small (plugin, TRUE);
+  gtk_widget_show_all (n->button);
+  apply_settings (n);
+
+  g_signal_connect (n->button, "clicked", G_CALLBACK (on_button_clicked), n);
+  g_signal_connect (plugin, "remote-event", G_CALLBACK (on_remote_event), n);
+  g_signal_connect (plugin, "size-changed", G_CALLBACK (on_size_changed), n);
+  g_signal_connect (plugin, "configure-plugin", G_CALLBACK (on_configure), n);
+  g_signal_connect (plugin, "about", G_CALLBACK (on_about), n);
+  g_signal_connect (plugin, "free-data", G_CALLBACK (on_free_data), n);
+  g_signal_connect (plugin, "removed", G_CALLBACK (on_removed), n);
+
+  xfce_panel_plugin_menu_show_configure (plugin);
+  xfce_panel_plugin_menu_show_about (plugin);
+
+  /* build caches shortly after login, off the critical path */
+  g_timeout_add_seconds (3, prewarm, n);
+}
+
+XFCE_PANEL_PLUGIN_REGISTER (construct);
