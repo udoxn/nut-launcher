@@ -19,6 +19,7 @@ typedef enum {
   NUT_KIND_WINDOW,
   NUT_KIND_CLIP,
   NUT_KIND_TIMER,
+  NUT_KIND_HELP,
 } NutKind;
 
 typedef struct {

@@ -547,15 +547,7 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   gtk_grid_attach (GTK_GRID (grid), tp, 0, 9, 2, 1);
 
   GtkWidget *help = gtk_label_new (
-    "使い方:  ↑↓/Tab で選択・Enter で実行・Alt+数字 で直接実行・Esc で閉じる\n"
-    "  >コマンド  シェルコマンドを実行 (Shift+Enter で端末内)\n"
-    "  ?語句      Web 検索\n"
-    "  ~/ や /    パス補完 (Tab で補完)\n"
-    "  1+2*3      計算 (Enter で結果をコピー)\n"
-    "  cb 語句    クリップボード履歴 (Enter でコピー / Shift+Delete で削除)\n"
-    "  t 5m       タイマー (t 1h30m 会議 / t 3分 / t 15:30、t だけで一覧・Enter で取消)\n"
-    "  開いているウィンドウも検索結果に表示され、Enter で切り替え\n"
-    "  ファイル選択中に Ctrl+Enter で親フォルダを開く");
+    "ランチャーで ? と入力するとコマンドの一覧が表示されます。");
   gtk_label_set_xalign (GTK_LABEL (help), 0);
   gtk_style_context_add_class (gtk_widget_get_style_context (help), "dim-label");
   gtk_grid_attach (GTK_GRID (grid), help, 0, 10, 2, 1);

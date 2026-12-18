@@ -60,6 +60,7 @@ kind_label (NutKind k)
     case NUT_KIND_WINDOW: return "ウィンドウ";
     case NUT_KIND_CLIP: return "クリップボード";
     case NUT_KIND_TIMER: return "タイマー";
+    case NUT_KIND_HELP: return "ヘルプ";
     }
   return "";
 }
@@ -81,6 +82,7 @@ weighted (const NutResult *r)
     case NUT_KIND_WINDOW: return r->score;
     case NUT_KIND_CLIP: return r->score;
     case NUT_KIND_TIMER: return r->score;
+    case NUT_KIND_HELP: return r->score;
     }
   return 0;
 }
@@ -224,6 +226,38 @@ run_search (NutLauncher *l, const char *raw_in)
                             : nut_clip_count () ? "一致する履歴はありません"
                                                 : "履歴はまだありません";
           g_ptr_array_add (res, nut_result_new (NUT_KIND_CLIP, 0, msg, NULL, ic, NULL));
+          g_object_unref (ic);
+        }
+      goto done;
+    }
+
+  /* ? / help: command reference. Enter inserts the command's prefix. */
+  if (g_str_equal (raw, "?") || g_ascii_strcasecmp (raw, "help") == 0 ||
+      g_str_equal (raw, "ヘルプ") || g_str_equal (raw, "へるぷ"))
+    {
+      static const struct { const char *title, *sub, *icon, *insert; } help[] = {
+        { "検索語  アプリ・ウィンドウ・ファイル・URL",
+          "そのまま入力。開いているウィンドウは Enter で切り替え", "system-search", NULL },
+        { "t 5m  タイマー",
+          "t 1h30m 会議 / t 3分 カップ麺 / t 15:30 / t 25 (分)。t だけで一覧・Enter で取消", "alarm-symbolic", "t " },
+        { "cb 語句  クリップボード履歴",
+          "Enter でコピー / Shift+Delete で履歴から削除", "edit-paste", "cb " },
+        { "1+2*3  計算",
+          "sqrt(2) や 2^10 も可。=pi のように = で計算を強制。Enter で結果をコピー", "accessories-calculator", "=" },
+        { ">コマンド  シェルコマンドを実行",
+          "Enter で実行 / Shift+Enter で端末内で実行", "utilities-terminal", ">" },
+        { "~/ や /  パスを開く",
+          "Tab で補完 / Ctrl+Enter で親フォルダを開く", "folder", "~/" },
+        { "?語句  Web 検索",
+          "検索エンジンはプロパティで変更可。example.com のような URL はそのまま開く", "web-browser", NULL },
+        { "キー操作",
+          "↑↓ / Tab / Ctrl+N,P で選択 · Enter で実行 · Alt+1〜9 で直接実行 · Esc で閉じる", "input-keyboard", NULL },
+      };
+      for (guint i = 0; i < G_N_ELEMENTS (help); i++)
+        {
+          GIcon *ic = g_themed_icon_new_with_default_fallbacks (help[i].icon);
+          g_ptr_array_add (res, nut_result_new (NUT_KIND_HELP, 0, help[i].title, help[i].sub, ic,
+                                                help[i].insert));
           g_object_unref (ic);
         }
       goto done;
@@ -555,6 +589,10 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
         nut_windows_activate (r->data, ts);
         break;
       }
+    case NUT_KIND_HELP:
+      if (r->data)
+        nut_launcher_set_text (l, r->data); /* try the command right away */
+      return;
     case NUT_KIND_TIMER:
       if (!nut_timer_activate (r->data))
         return; /* help row */
@@ -859,7 +897,7 @@ nut_launcher_new (void)
    * us, so draw our own on top and show it whenever the entry is empty. */
   GtkWidget *overlay = gtk_overlay_new ();
   gtk_container_add (GTK_CONTAINER (overlay), l->entry);
-  l->placeholder = gtk_label_new ("検索  ( >コマンド  ?Web  ~/パス  =計算  cb 履歴  t タイマー )");
+  l->placeholder = gtk_label_new ("検索  ( ? でヘルプ )");
   gtk_label_set_xalign (GTK_LABEL (l->placeholder), 0);
   gtk_label_set_ellipsize (GTK_LABEL (l->placeholder), PANGO_ELLIPSIZE_END);
   gtk_widget_set_halign (l->placeholder, GTK_ALIGN_FILL);
