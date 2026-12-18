@@ -1011,7 +1011,9 @@ nut_launcher_show (NutLauncher *l)
   nut_files_refresh (FALSE);
   nut_windows_refresh (l->win);
 
-  /* keep the last query (selected) like Spotlight, but refresh results */
+  /* always start from an empty box (placeholder visible, no results).
+   * set_text only emits "changed" if there was text, so refresh anyway. */
+  gtk_entry_set_text (GTK_ENTRY (l->entry), "");
   refresh (l);
   place (l);
   gtk_widget_realize (l->win);
@@ -1020,7 +1022,6 @@ nut_launcher_show (NutLauncher *l)
   gtk_window_present_with_time (GTK_WINDOW (l->win),
                                 gdk_x11_get_server_time (gtk_widget_get_window (l->win)));
   gtk_widget_grab_focus (l->entry);
-  gtk_editable_select_region (GTK_EDITABLE (l->entry), 0, -1);
 }
 
 void
