@@ -12,6 +12,7 @@ struct _NutLauncher {
   GtkWidget *outer;       /* fixed-height container, frame anchored at top */
   GtkWidget *frame;
   GtkWidget *entry;
+  GtkWidget *placeholder;
   GtkWidget *sep;
   GtkWidget *list;
   GPtrArray *results;     /* NutResult, in display order */
@@ -28,6 +29,7 @@ static const char *css =
   ".nut-frame { border: 1px solid alpha(@theme_fg_color, 0.18);"
   "  border-radius: 12px; padding: 6px; }\n"
   ".nut-frame.flat { border-radius: 0; background-color: @theme_base_color; }\n"
+  ".nut-placeholder { font-size: 20px; opacity: 0.45; }\n"
   ".nut-entry, .nut-entry:focus { font-size: 20px; min-height: 44px; border: none; box-shadow: none;"
   "  background: transparent; padding: 0 6px; }\n"
   ".nut-list, .nut-list row { background: transparent; }\n"
@@ -262,6 +264,27 @@ done:
 
 /* ----------------------------------------------------------------- rows */
 
+/* A label that never widens the window: tiny natural width (max-width-chars
+ * 1) and hexpand, so it takes whatever the row gives it and wraps there. */
+static GtkWidget *
+row_label (const char *text, const char *css_class, int lines, PangoEllipsizeMode ell)
+{
+  GtkWidget *w = gtk_label_new (text);
+  GtkLabel *lb = GTK_LABEL (w);
+  gtk_label_set_xalign (lb, 0);
+  gtk_label_set_max_width_chars (lb, 1);
+  gtk_widget_set_hexpand (w, TRUE);
+  gtk_label_set_ellipsize (lb, ell);
+  if (lines > 1)
+    {
+      gtk_label_set_line_wrap (lb, TRUE);
+      gtk_label_set_line_wrap_mode (lb, PANGO_WRAP_WORD_CHAR);
+      gtk_label_set_lines (lb, lines);
+    }
+  gtk_style_context_add_class (gtk_widget_get_style_context (w), css_class);
+  return w;
+}
+
 static GtkWidget *
 make_row (NutResult *r, int idx)
 {
@@ -274,17 +297,15 @@ make_row (NutResult *r, int idx)
 
   GtkWidget *vb = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
   gtk_widget_set_valign (vb, GTK_ALIGN_CENTER);
-  GtkWidget *t = gtk_label_new (r->title);
-  gtk_label_set_xalign (GTK_LABEL (t), 0);
-  gtk_label_set_ellipsize (GTK_LABEL (t), PANGO_ELLIPSIZE_END);
-  gtk_style_context_add_class (gtk_widget_get_style_context (t), "nut-title");
+  gboolean is_path = r->kind == NUT_KIND_FILE || r->kind == NUT_KIND_DIR;
+  int title_lines = r->kind == NUT_KIND_CLIP ? 3 : 2;
+  GtkWidget *t = row_label (r->title, "nut-title", title_lines, PANGO_ELLIPSIZE_END);
   gtk_box_pack_start (GTK_BOX (vb), t, FALSE, FALSE, 0);
   if (r->subtitle && *r->subtitle)
     {
-      GtkWidget *s = gtk_label_new (r->subtitle);
-      gtk_label_set_xalign (GTK_LABEL (s), 0);
-      gtk_label_set_ellipsize (GTK_LABEL (s), PANGO_ELLIPSIZE_MIDDLE);
-      gtk_style_context_add_class (gtk_widget_get_style_context (s), "nut-sub");
+      /* paths read best on one line with the middle elided */
+      GtkWidget *s = is_path ? row_label (r->subtitle, "nut-sub", 1, PANGO_ELLIPSIZE_MIDDLE)
+                             : row_label (r->subtitle, "nut-sub", 2, PANGO_ELLIPSIZE_END);
       gtk_box_pack_start (GTK_BOX (vb), s, FALSE, FALSE, 0);
     }
   gtk_box_pack_start (GTK_BOX (box), vb, TRUE, TRUE, 0);
@@ -293,6 +314,7 @@ make_row (NutResult *r, int idx)
                       : g_strdup (kind_label (r->kind));
   GtkWidget *k = gtk_label_new (tag);
   g_free (tag);
+  gtk_widget_set_valign (k, GTK_ALIGN_CENTER);
   gtk_style_context_add_class (gtk_widget_get_style_context (k), "nut-tag");
   gtk_box_pack_end (GTK_BOX (box), k, FALSE, FALSE, 0);
 
@@ -317,12 +339,30 @@ refresh (NutLauncher *l)
     g_ptr_array_unref (l->results);
   l->results = res;
 
-  for (guint i = 0; i < res->len; i++)
-    gtk_list_box_insert (GTK_LIST_BOX (l->list), make_row (res->pdata[i], i), -1);
-
   gboolean any = res->len > 0;
   gtk_widget_set_visible (l->sep, any);
   gtk_widget_set_visible (l->list, any);
+
+  /* With a fixed-size window, drop rows that would not fit (wrapped rows are
+   * taller) instead of letting the window grow. */
+  int limit = l->fixed_h > 0 && gdk_screen_is_composited (gtk_widget_get_screen (l->win))
+              ? l->fixed_h : 0;
+  for (guint i = 0; i < res->len; i++)
+    {
+      GtkWidget *row = make_row (res->pdata[i], i);
+      gtk_list_box_insert (GTK_LIST_BOX (l->list), row, -1);
+      if (limit && i > 0)
+        {
+          int h = 0;
+          gtk_widget_get_preferred_height_for_width (l->frame, WIN_WIDTH, NULL, &h);
+          if (h > limit)
+            {
+              gtk_widget_destroy (row);
+              g_ptr_array_set_size (res, i);
+              break;
+            }
+        }
+    }
   if (any)
     gtk_list_box_select_row (GTK_LIST_BOX (l->list),
                              gtk_list_box_get_row_at_index (GTK_LIST_BOX (l->list), 0));
@@ -577,8 +617,25 @@ on_key (GtkWidget *w, GdkEventKey *ev, NutLauncher *l)
 }
 
 static void
+update_placeholder (NutLauncher *l)
+{
+  gtk_widget_set_visible (l->placeholder, gtk_entry_get_text_length (GTK_ENTRY (l->entry)) == 0);
+}
+
+/* align the placeholder with where the entry draws its text */
+static void
+on_entry_allocate (GtkWidget *entry, GdkRectangle *a, NutLauncher *l)
+{
+  GdkRectangle text;
+  gtk_entry_get_text_area (GTK_ENTRY (entry), &text);
+  if (gtk_widget_get_margin_start (l->placeholder) != text.x)
+    gtk_widget_set_margin_start (l->placeholder, text.x);
+}
+
+static void
 on_changed (GtkEditable *e, NutLauncher *l)
 {
+  update_placeholder (l);
   refresh (l);
 }
 
@@ -639,7 +696,8 @@ measure_fixed_height (NutLauncher *l)
       gtk_list_box_insert (GTK_LIST_BOX (l->list), rows[i], -1);
     }
   int nat = 0;
-  gtk_widget_get_preferred_height (l->frame, NULL, &nat);
+  /* labels wrap, so measure at the real width */
+  gtk_widget_get_preferred_height_for_width (l->frame, WIN_WIDTH, NULL, &nat);
   for (int i = have; i < MAX_ROWS; i++)
     gtk_widget_destroy (rows[i]);
   gtk_widget_set_visible (l->sep, sep_vis);
@@ -734,10 +792,22 @@ nut_launcher_new (void)
   gtk_box_pack_start (GTK_BOX (l->outer), frame, FALSE, FALSE, 0);
 
   l->entry = gtk_entry_new ();
-  gtk_entry_set_placeholder_text (GTK_ENTRY (l->entry), "検索  ( >コマンド  ?Web  ~/パス  =計算  cb 履歴 )");
   gtk_entry_set_has_frame (GTK_ENTRY (l->entry), FALSE);
   gtk_style_context_add_class (gtk_widget_get_style_context (l->entry), "nut-entry");
-  gtk_box_pack_start (GTK_BOX (frame), l->entry, FALSE, FALSE, 0);
+  /* GTK3 hides the placeholder while the entry has focus, i.e. always for
+   * us, so draw our own on top and show it whenever the entry is empty. */
+  GtkWidget *overlay = gtk_overlay_new ();
+  gtk_container_add (GTK_CONTAINER (overlay), l->entry);
+  l->placeholder = gtk_label_new ("検索  ( >コマンド  ?Web  ~/パス  =計算  cb 履歴 )");
+  gtk_label_set_xalign (GTK_LABEL (l->placeholder), 0);
+  gtk_label_set_ellipsize (GTK_LABEL (l->placeholder), PANGO_ELLIPSIZE_END);
+  gtk_widget_set_halign (l->placeholder, GTK_ALIGN_FILL);
+  gtk_widget_set_valign (l->placeholder, GTK_ALIGN_CENTER);
+  gtk_style_context_add_class (gtk_widget_get_style_context (l->placeholder), "nut-placeholder");
+  gtk_overlay_add_overlay (GTK_OVERLAY (overlay), l->placeholder);
+  gtk_overlay_set_overlay_pass_through (GTK_OVERLAY (overlay), l->placeholder, TRUE);
+  g_signal_connect (l->entry, "size-allocate", G_CALLBACK (on_entry_allocate), l);
+  gtk_box_pack_start (GTK_BOX (frame), overlay, FALSE, FALSE, 0);
 
   l->sep = gtk_separator_new (GTK_ORIENTATION_HORIZONTAL);
   gtk_box_pack_start (GTK_BOX (frame), l->sep, FALSE, FALSE, 0);
