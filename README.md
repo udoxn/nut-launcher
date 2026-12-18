@@ -1,5 +1,7 @@
 # Nut Launcher
 
+![Nut Launcher showing the command help](screenshots/preview.png)
+
 English | [日本語](README.ja.md)
 
 A Spotlight-like launcher for the Xfce panel. Press a shortcut and a search box appears in the middle of the screen: launch apps, switch windows, open files, calculate, run commands, keep a clipboard history and set timers.

@@ -1,5 +1,7 @@
 # Nut Launcher
 
+![コマンド一覧を表示した Nut Launcher](screenshots/preview.png)
+
 [English](README.md) | 日本語
 
 Xfce パネル用の Spotlight 風ランチャーです。ショートカットを押すと画面中央に検索ボックスが現れ、アプリの起動、ウィンドウの切り替え、ファイルを開く、計算、コマンド実行、クリップボード履歴、タイマーをまとめて扱えます。
