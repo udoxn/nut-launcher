@@ -3,12 +3,38 @@
  *   nut-launcher-test -q TEXT    print search results and exit (benchmark) */
 #include "nut.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 int
 main (int argc, char **argv)
 {
   gtk_init (&argc, &argv);
   NutLauncher *l = nut_launcher_new ();
+  nut_clip_init ();
+
+  if (argc >= 3 && g_str_equal (argv[1], "-c"))
+    {
+      /* clipboard history: watch for N ms, then list what was recorded */
+      gint64 until = g_get_monotonic_time () + atoi (argv[2]) * 1000;
+      while (g_get_monotonic_time () < until)
+        g_main_context_iteration (NULL, FALSE), g_usleep (5000);
+      for (int pass = 0; pass < 2; pass++)
+        {
+          const char *q = pass ? (argc >= 4 ? argv[3] : "") : "";
+          char *needle = nut_fold (q);
+          GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+          nut_clip_search (needle, res, 9);
+          g_print ("cb '%s' -> %u\n", q, res->len);
+          for (guint k = 0; k < res->len; k++)
+            {
+              NutResult *r = res->pdata[k];
+              g_print ("   %s  | %s\n", r->title, r->subtitle);
+            }
+          g_ptr_array_unref (res);
+          g_free (needle);
+        }
+      return 0;
+    }
 
   if (argc >= 3 && g_str_equal (argv[1], "-q"))
     {
@@ -24,7 +50,9 @@ main (int argc, char **argv)
           char *needle = nut_fold (argv[i]);
           GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
           t0 = g_get_monotonic_time ();
+          nut_windows_refresh (NULL);
           nut_apps_search (needle, res);
+          nut_windows_search (needle, res);
           nut_files_search (needle, res, 6);
           double v;
           gboolean calc = nut_calc_eval (needle, &v);
@@ -54,6 +82,10 @@ main (int argc, char **argv)
     {
       while (!nut_files_ready ())
         g_main_context_iteration (NULL, TRUE);
+      /* delay so other processes can be driven meanwhile (e.g. clipboard tests) */
+      gint64 until = g_get_monotonic_time () + (argc >= 4 ? atoi (argv[3]) : 0) * 1000;
+      while (g_get_monotonic_time () < until)
+        g_main_context_iteration (NULL, FALSE), g_usleep (10000);
       nut_launcher_set_text (l, argv[2]);
     }
   gtk_main ();

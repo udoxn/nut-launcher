@@ -16,6 +16,8 @@ typedef enum {
   NUT_KIND_DIR,
   NUT_KIND_CMD,
   NUT_KIND_WEB,
+  NUT_KIND_WINDOW,
+  NUT_KIND_CLIP,
 } NutKind;
 
 typedef struct {
@@ -42,6 +44,23 @@ int   nut_match  (const char *hay, const char *needle, gboolean fuzzy);
 void  nut_apps_init    (void);
 void  nut_apps_search  (const char *needle, GPtrArray *out);
 void  nut_apps_shutdown(void);
+/* theme icon of the app whose WM_CLASS matches (folded); borrowed or NULL */
+GIcon *nut_apps_icon_for_class (const char *f_class, const char *f_instance);
+
+/* windows.c -------------------------------------------------------------- */
+void  nut_windows_refresh  (GtkWidget *self);   /* snapshot open windows */
+void  nut_windows_search   (const char *needle, GPtrArray *out);
+void  nut_windows_activate (const char *xid, guint32 timestamp);
+void  nut_windows_clear    (void);
+
+/* clip.c ----------------------------------------------------------------- */
+void     nut_clip_init        (void);
+void     nut_clip_set_enabled (gboolean enabled);
+gboolean nut_clip_enabled     (void);
+void     nut_clip_search      (const char *needle, GPtrArray *out, int max);
+void     nut_clip_remove      (const char *text);
+guint    nut_clip_count       (void);
+void     nut_clip_shutdown    (void);
 
 /* history.c -------------------------------------------------------------- */
 void  nut_history_load  (void);

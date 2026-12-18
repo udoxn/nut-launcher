@@ -5,7 +5,7 @@ DESKTOP_DIR = $(DESTDIR)$(PREFIX)/share/xfce4/panel/plugins
 ICON_ROOT   = $(DESTDIR)$(PREFIX)/share/icons/hicolor
 ICON_DIR    = $(ICON_ROOT)/scalable/apps
 
-PKGS_CORE   = gtk+-3.0 gio-unix-2.0
+PKGS_CORE   = gtk+-3.0 gio-unix-2.0 x11
 PKGS_PLUGIN = $(PKGS_CORE) libxfce4panel-2.0 libxfce4util-1.0 libxfconf-0
 
 CFLAGS ?= -O2 -g
@@ -13,7 +13,7 @@ CFLAGS += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -fPIC \
           -D_FORTIFY_SOURCE=2 -fstack-protector-strong
 LDFLAGS += -Wl,-z,relro,-z,now -Wl,--as-needed
 
-CORE_SRC = src/match.c src/calc.c src/history.c src/apps.c src/files.c src/icon.c src/launcher.c
+CORE_SRC = src/match.c src/calc.c src/history.c src/apps.c src/files.c src/icon.c src/windows.c src/clip.c src/launcher.c
 CORE_OBJ = $(CORE_SRC:.c=.o)
 
 all: libnut-launcher.so nut-launcher-test

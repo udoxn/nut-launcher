@@ -25,6 +25,11 @@ sudo make install          # /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins と /
 | `>コマンド` | シェルコマンド実行(Shift+Enter で端末内) |
 | `?語句` | Web 検索 |
 | `~/` `/` | パス補完(Tab で補完) |
+| `cb 語句` | クリップボード履歴を検索。Enter でコピー、Shift+Delete で履歴から削除 |
+
+開いているウィンドウも通常の検索結果に出ます(タイトル・WM_CLASS で一致)。Enter でそのウィンドウへ切り替え(別ワークスペースなら移動)。
+
+クリップボード履歴はメモリ上のみ(最大 200 件、ディスクには保存しない)。パスワードマネージャーが `x-kde-passwordManagerHint` 付きでコピーした内容は記録せず、clipman 等が後から再提供しても SHA-256 で照合して除外します。プロパティで無効化できます。
 
 キー: ↑↓ / Tab / Ctrl+N,P で選択、Enter 実行、Alt+1〜9 直接実行、Ctrl+Enter 親フォルダを開く、Esc 閉じる。
 よく起動するアプリほど上位に来ます(`~/.local/share/nut-launcher/usage.ini`)。
@@ -35,6 +40,8 @@ sudo make install          # /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins と /
 - `src/launcher.c` ポップアップ UI
 - `src/apps.c` `.desktop` キャッシュ(GAppInfoMonitor で変更時のみ再構築)
 - `src/files.c` ホーム以下の索引をワーカースレッドで構築(隠し・node_modules・vendor 等は除外、15 分で失効)
+- `src/windows.c` EWMH (`_NET_CLIENT_LIST` / `_NET_ACTIVE_WINDOW`) によるウィンドウ一覧と切り替え(libwnck 不使用)
+- `src/clip.c` クリップボード履歴
 - `src/calc.c` 計算式パーサ、`src/match.c` 正規化とスコアリング、`src/history.c` 起動履歴
 
 プラグインは外部プロセス(`X-XFCE-Internal=false`)で動作するため、万一落ちてもパネル本体は巻き込みません。

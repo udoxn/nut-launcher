@@ -53,6 +53,8 @@ kind_label (NutKind k)
     case NUT_KIND_DIR:  return "フォルダ";
     case NUT_KIND_CMD:  return "コマンド";
     case NUT_KIND_WEB:  return "Web";
+    case NUT_KIND_WINDOW: return "ウィンドウ";
+    case NUT_KIND_CLIP: return "クリップボード";
     }
   return "";
 }
@@ -71,6 +73,8 @@ weighted (const NutResult *r)
     case NUT_KIND_DIR:  return r->score * 70 / 100;
     case NUT_KIND_CMD:  return 40000;
     case NUT_KIND_WEB:  return -1;
+    case NUT_KIND_WINDOW: return r->score;
+    case NUT_KIND_CLIP: return r->score;
     }
   return 0;
 }
@@ -179,6 +183,24 @@ run_search (NutLauncher *l, const char *raw_in)
       goto done;
     }
 
+  /* cb: clipboard history */
+  if (g_ascii_strncasecmp (raw, "cb", 2) == 0 && (raw[2] == '\0' || raw[2] == ' '))
+    {
+      char *needle = nut_fold (g_strstrip (raw + 2));
+      nut_clip_search (needle, res, MAX_ROWS);
+      g_free (needle);
+      if (res->len == 0)
+        {
+          GIcon *ic = g_themed_icon_new_with_default_fallbacks ("edit-paste");
+          const char *msg = !nut_clip_enabled () ? "クリップボード履歴は無効です (プロパティで有効化)"
+                            : nut_clip_count () ? "一致する履歴はありません"
+                                                : "履歴はまだありません";
+          g_ptr_array_add (res, nut_result_new (NUT_KIND_CLIP, 0, msg, NULL, ic, NULL));
+          g_object_unref (ic);
+        }
+      goto done;
+    }
+
   /* ? web search */
   if (raw[0] == '?')
     {
@@ -223,6 +245,7 @@ run_search (NutLauncher *l, const char *raw_in)
     }
 
   nut_apps_search (needle, res);
+  nut_windows_search (needle, res);
   search_sys (needle, res);
   nut_files_search (needle, res, 6);
   g_free (needle);
@@ -432,6 +455,20 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
     case NUT_KIND_CMD:
       spawn_shell (r->data, shift);
       break;
+    case NUT_KIND_WINDOW:
+      {
+        guint32 ts = gtk_get_current_event_time ();
+        if (ts == GDK_CURRENT_TIME)
+          ts = gdk_x11_get_server_time (gtk_widget_get_window (l->win));
+        nut_launcher_hide (l); /* hide first so focus can move */
+        nut_windows_activate (r->data, ts);
+        break;
+      }
+    case NUT_KIND_CLIP:
+      if (!r->data)
+        return; /* informational row */
+      gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_CLIPBOARD), r->data, -1);
+      break;
     case NUT_KIND_WEB:
       {
         char *q = g_uri_escape_string (r->data, NULL, FALSE);
@@ -478,6 +515,22 @@ on_key (GtkWidget *w, GdkEventKey *ev, NutLauncher *l)
 
   switch (ev->keyval)
     {
+    case GDK_KEY_Delete:
+    case GDK_KEY_KP_Delete:
+      if (mods == GDK_SHIFT_MASK)
+        {
+          int i = selected_index (l);
+          NutResult *r = i >= 0 ? l->results->pdata[i] : NULL;
+          if (r && r->kind == NUT_KIND_CLIP && r->data)
+            {
+              nut_clip_remove (r->data);
+              refresh (l);
+              if (i > 0)
+                move_selection (l, MIN (i, (int) l->results->len - 1));
+              return TRUE;
+            }
+        }
+      break;
     case GDK_KEY_Escape:
       nut_launcher_hide (l);
       return TRUE;
@@ -681,7 +734,7 @@ nut_launcher_new (void)
   gtk_box_pack_start (GTK_BOX (l->outer), frame, FALSE, FALSE, 0);
 
   l->entry = gtk_entry_new ();
-  gtk_entry_set_placeholder_text (GTK_ENTRY (l->entry), "検索  ( >コマンド  ?Web  ~/パス  =計算 )");
+  gtk_entry_set_placeholder_text (GTK_ENTRY (l->entry), "検索  ( >コマンド  ?Web  ~/パス  =計算  cb 履歴 )");
   gtk_entry_set_has_frame (GTK_ENTRY (l->entry), FALSE);
   gtk_style_context_add_class (gtk_widget_get_style_context (l->entry), "nut-entry");
   gtk_box_pack_start (GTK_BOX (frame), l->entry, FALSE, FALSE, 0);
@@ -785,6 +838,7 @@ nut_launcher_show (NutLauncher *l)
     }
   nut_apps_init ();       /* rebuilds only if .desktop files changed */
   nut_files_refresh (FALSE);
+  nut_windows_refresh (l->win);
 
   /* keep the last query (selected) like Spotlight, but refresh results */
   refresh (l);
@@ -805,6 +859,7 @@ nut_launcher_hide (NutLauncher *l)
     return;
   l->hidden_at = g_get_monotonic_time ();
   gtk_widget_hide (l->win);
+  nut_windows_clear ();
 }
 
 gboolean

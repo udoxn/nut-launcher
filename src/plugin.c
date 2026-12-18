@@ -20,6 +20,7 @@ typedef struct {
 
   char *web_url;
   gboolean file_search;
+  gboolean clip_history;
   NutIconColor icon_color;
   int opacity; /* percent */
 
@@ -132,6 +133,7 @@ load_settings (Nut *n)
 {
   n->web_url = g_strdup (DEFAULT_WEB);
   n->file_search = TRUE;
+  n->clip_history = TRUE;
   n->opacity = 85;
   gboolean first_run = TRUE;
 
@@ -144,6 +146,7 @@ load_settings (Nut *n)
           g_free (n->web_url);
           n->web_url = g_strdup (xfce_rc_read_entry (rc, "web_url", DEFAULT_WEB));
           n->file_search = xfce_rc_read_bool_entry (rc, "file_search", TRUE);
+          n->clip_history = xfce_rc_read_bool_entry (rc, "clip_history", TRUE);
           n->opacity = CLAMP (xfce_rc_read_int_entry (rc, "opacity", 85), 30, 100);
           n->icon_color = CLAMP (xfce_rc_read_int_entry (rc, "icon_color", NUT_ICON_AUTO),
                                  NUT_ICON_AUTO, NUT_ICON_BLACK);
@@ -177,6 +180,7 @@ save_settings (Nut *n)
     return;
   xfce_rc_write_entry (rc, "web_url", n->web_url);
   xfce_rc_write_bool_entry (rc, "file_search", n->file_search);
+  xfce_rc_write_bool_entry (rc, "clip_history", n->clip_history);
   xfce_rc_write_int_entry (rc, "icon_color", n->icon_color);
   xfce_rc_write_int_entry (rc, "opacity", n->opacity);
   xfce_rc_write_bool_entry (rc, "initialized", TRUE);
@@ -209,6 +213,7 @@ apply_settings (Nut *n)
 {
   update_panel_icon (n);
   nut_files_set_enabled (n->file_search);
+  nut_clip_set_enabled (n->clip_history);
   if (n->launcher)
     {
       nut_launcher_set_web_url (n->launcher, n->web_url);
@@ -368,6 +373,12 @@ on_web_changed (GtkEntry *e, Nut *n)
 }
 
 static void
+on_clip_toggled (GtkToggleButton *t, Nut *n)
+{
+  n->clip_history = gtk_toggle_button_get_active (t);
+}
+
+static void
 on_files_toggled (GtkToggleButton *t, Nut *n)
 {
   n->file_search = gtk_toggle_button_get_active (t);
@@ -480,16 +491,24 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   g_signal_connect (files, "toggled", G_CALLBACK (on_files_toggled), n);
   gtk_grid_attach (GTK_GRID (grid), files, 0, 7, 2, 1);
 
+  GtkWidget *clip = gtk_check_button_new_with_label ("クリップボード履歴を記録する (メモリ上のみ・ログアウトで消去)");
+  gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (clip), n->clip_history);
+  gtk_widget_set_tooltip_text (clip, "パスワードマネージャーがコピーした内容は記録しません");
+  g_signal_connect (clip, "toggled", G_CALLBACK (on_clip_toggled), n);
+  gtk_grid_attach (GTK_GRID (grid), clip, 0, 8, 2, 1);
+
   GtkWidget *help = gtk_label_new (
     "使い方:  ↑↓/Tab で選択・Enter で実行・Alt+数字 で直接実行・Esc で閉じる\n"
     "  >コマンド  シェルコマンドを実行 (Shift+Enter で端末内)\n"
     "  ?語句      Web 検索\n"
     "  ~/ や /    パス補完 (Tab で補完)\n"
     "  1+2*3      計算 (Enter で結果をコピー)\n"
+    "  cb 語句    クリップボード履歴 (Enter でコピー / Shift+Delete で削除)\n"
+    "  開いているウィンドウも検索結果に表示され、Enter で切り替え\n"
     "  ファイル選択中に Ctrl+Enter で親フォルダを開く");
   gtk_label_set_xalign (GTK_LABEL (help), 0);
   gtk_style_context_add_class (gtk_widget_get_style_context (help), "dim-label");
-  gtk_grid_attach (GTK_GRID (grid), help, 0, 8, 2, 1);
+  gtk_grid_attach (GTK_GRID (grid), help, 0, 10, 2, 1);
 
   g_signal_connect (n->dialog, "key-press-event", G_CALLBACK (on_capture_key), n);
   g_signal_connect (n->dialog, "response", G_CALLBACK (on_dialog_response), n);
@@ -517,6 +536,7 @@ on_free_data (XfcePanelPlugin *plugin, Nut *n)
     gtk_widget_destroy (n->dialog);
   nut_launcher_free (n->launcher);
   nut_files_shutdown ();
+  nut_clip_shutdown ();
   nut_apps_shutdown ();
   g_free (n->web_url);
   if (n->xfconf_ok)
@@ -547,6 +567,7 @@ construct (XfcePanelPlugin *plugin)
 
   load_settings (n);
   save_settings (n);
+  nut_clip_init ();
 
   n->button = xfce_panel_create_button ();
   gtk_widget_set_tooltip_text (n->button, "Nut Launcher");

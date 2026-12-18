@@ -10,6 +10,8 @@ typedef struct {
   char *f_name_c;  /* folded untranslated Name (e.g. "Terminal" for 端末) */
   char *f_extra;   /* folded generic name + keywords */
   char *f_exec;    /* folded executable basename */
+  char *f_wmclass; /* folded StartupWMClass */
+  char *f_idbase;  /* folded id without .desktop and reverse-DNS prefix */
 } App;
 
 static GPtrArray *apps;
@@ -27,6 +29,8 @@ app_free (gpointer p)
   g_free (a->f_name_c);
   g_free (a->f_extra);
   g_free (a->f_exec);
+  g_free (a->f_wmclass);
+  g_free (a->f_idbase);
   g_slice_free (App, a);
 }
 
@@ -65,6 +69,10 @@ rebuild (void)
             a->f_name_c = nut_fold (cname);
           g_free (cname);
 
+          const char *wmc = g_desktop_app_info_get_startup_wm_class (d);
+          if (wmc)
+            a->f_wmclass = nut_fold (wmc);
+
           const char *gen = g_desktop_app_info_get_generic_name (d);
           if (gen)
             g_string_append_printf (extra, "%s ", gen);
@@ -74,6 +82,16 @@ rebuild (void)
         }
       a->f_extra = nut_fold (extra->str);
       g_string_free (extra, TRUE);
+
+      if (a->id)
+        {
+          char *base = g_strdup (a->id);
+          if (g_str_has_suffix (base, ".desktop"))
+            base[strlen (base) - 8] = '\0';
+          const char *dot = strrchr (base, '.');
+          a->f_idbase = nut_fold (dot ? dot + 1 : base);
+          g_free (base);
+        }
 
       const char *exe = g_app_info_get_executable (info);
       if (exe)
@@ -126,6 +144,29 @@ nut_apps_search (const char *needle, GPtrArray *out)
       r->app = g_object_ref (a->info);
       g_ptr_array_add (out, r);
     }
+}
+
+static gboolean
+same (const char *a, const char *b)
+{
+  return a && b && *a && strcmp (a, b) == 0;
+}
+
+GIcon *
+nut_apps_icon_for_class (const char *f_class, const char *f_instance)
+{
+  nut_apps_init ();
+  App *weak = NULL;
+  for (guint i = 0; i < apps->len; i++)
+    {
+      App *a = apps->pdata[i];
+      if (same (a->f_wmclass, f_class) || same (a->f_wmclass, f_instance))
+        return g_app_info_get_icon (a->info);
+      if (!weak && (same (a->f_idbase, f_class) || same (a->f_idbase, f_instance) ||
+                    same (a->f_exec, f_instance) || same (a->f_exec, f_class)))
+        weak = a;
+    }
+  return weak ? g_app_info_get_icon (weak->info) : NULL;
 }
 
 void
