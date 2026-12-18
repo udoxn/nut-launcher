@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* Timers: "t 5m", "t 1h30m 会議", "t 3分 カップ麺", "t 15:30".
  * Driven by wall-clock end times checked once a second (only while a timer
  * runs), so they survive suspend; persisted so they survive panel restarts.

@@ -52,3 +52,9 @@ sudo make install          # /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins と /
 プラグインは外部プロセス(`X-XFCE-Internal=false`)で動作するため、万一落ちてもパネル本体は巻き込みません。
 
 `./nut-launcher-test` でパネル無しで UI を起動、`./nut-launcher-test -q 語句...` で検索結果と所要時間を表示します。
+
+## ライセンス
+
+GPL-2.0-or-later。詳細は [LICENSE](LICENSE) を参照してください。
+
+Spotlight は Apple Inc. の商標です。本プロジェクトは Apple Inc. とは関係がなく、承認や支援を受けたものでもありません。

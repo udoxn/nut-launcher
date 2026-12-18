@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* Launch frequency history, used to boost ranking. */
 #include "nut.h"
 

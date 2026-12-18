@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* nut-launcher - Spotlight-like launcher for the Xfce panel */
 #ifndef NUT_H
 #define NUT_H

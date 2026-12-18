@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* Window provider: lists open windows via EWMH (_NET_CLIENT_LIST) and
  * activates them with a _NET_ACTIVE_WINDOW request. Plain Xlib, no libwnck.
  * The list is snapshotted when the popup opens; icons load lazily. */

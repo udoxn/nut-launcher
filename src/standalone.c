@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* Standalone test harness: run the launcher without the panel.
  *   nut-launcher-test            show the window, quit with Ctrl+C
  *   nut-launcher-test -q TEXT    print search results and exit (benchmark) */

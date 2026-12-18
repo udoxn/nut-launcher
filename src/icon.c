@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* Built-in single-colour magnifier icon, drawn with cairo at the exact
  * device pixel size and snapped to the pixel grid so it stays crisp at any
  * panel size (an SVG designed on a 16px grid blurs when scaled to e.g. 26px). */

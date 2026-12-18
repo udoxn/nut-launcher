@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* xfce4-panel plugin glue: panel button, hotkey registration, settings. */
 #include "nut.h"
 #include <libxfce4panel/libxfce4panel.h>

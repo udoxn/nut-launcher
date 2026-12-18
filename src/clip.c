@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* Clipboard history. Kept in memory only (never written to disk); entries
  * offered by password managers are skipped. */
 #include "nut.h"

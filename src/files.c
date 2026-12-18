@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* File provider: in-memory index of $HOME built on a worker thread, plus
  * direct path completion for queries starting with '/' or '~'. */
 #include "nut.h"

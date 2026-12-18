@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 udoxn */
 /* Application provider: cached list of .desktop apps with folded search keys. */
 #include "nut.h"
 #include <string.h>
