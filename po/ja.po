@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nut-launcher\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 20:51+0900\n"
+"POT-Creation-Date: 2026-12-19 11:55+0900\n"
 "PO-Revision-Date: 2026-12-18 19:00+0900\n"
 "Last-Translator: udoxn\n"
 "Language-Team: Japanese\n"
@@ -44,15 +44,33 @@ msgid_plural ""
 "%s · %ld characters · Enter: copy / Shift+Delete: remove from history"
 msgstr[0] "%s · %ld 文字 · Enter: コピー / Shift+Delete: 履歴から削除"
 
-#: src/emoji.c:310
-msgid "No emoji data found (install ibus-data or unicode-data)"
-msgstr "絵文字データが見つかりません (ibus-data か unicode-data をインストールしてください)"
+#. TRANSLATORS: %s is the command line
+#: src/cmd.c:64
+#, c-format
+msgid "Command failed: %s"
+msgstr "コマンドが失敗しました: %s"
 
-#: src/emoji.c:329
+#: src/cmd.c:178
+#, c-format
+msgid "Killed by signal %d (%s)"
+msgstr "シグナル %d で強制終了しました (%s)"
+
+#: src/cmd.c:179
+#, c-format
+msgid "Exit code %d"
+msgstr "終了コード %d"
+
+#: src/emoji.c:317
+msgid "No emoji data found (install ibus-data or unicode-data)"
+msgstr ""
+"絵文字データが見つかりません (ibus-data か unicode-data をインストールしてく"
+"ださい)"
+
+#: src/emoji.c:336
 msgid "Type a name or keyword, e.g. e smile"
 msgstr "名前やキーワードを入力 (例: e 笑顔)"
 
-#: src/emoji.c:330
+#: src/emoji.c:337
 msgid "Frequently used emoji will be listed here"
 msgstr "よく使う絵文字がここに表示されます"
 
@@ -228,7 +246,7 @@ msgstr "Enter: クリップボードにコピー"
 msgid "Open in browser"
 msgstr "ブラウザで開く"
 
-#: src/launcher.c:996
+#: src/launcher.c:966
 msgid "Search  ( ? for help )"
 msgstr "検索  ( ? でヘルプ )"
 
@@ -403,35 +421,35 @@ msgstr "タイマー"
 msgid "%s  %s left (%s)"
 msgstr "%s  残り %s (%s)"
 
-#: src/timer.c:484
+#: src/timer.c:494
 #, c-format
 msgid "Start a %s timer: %s"
 msgstr "%s のタイマーを開始: %s"
 
-#: src/timer.c:485
+#: src/timer.c:495
 #, c-format
 msgid "Start a %s timer"
 msgstr "%s のタイマーを開始"
 
-#: src/timer.c:486
+#: src/timer.c:496
 #, c-format
 msgid "Ends at %s · Enter: start"
 msgstr "%s に終了 · Enter: 開始"
 
-#: src/timer.c:498
+#: src/timer.c:508
 msgid "Examples: t 5m · t 1h30m meeting · t 3min tea · t 15:30"
 msgstr "例: t 5m · t 1h30m 会議 · t 3分 カップ麺 · t 15:30"
 
-#: src/timer.c:499
+#: src/timer.c:509
 msgid "A bare number means minutes (t 25 = 25 min) · Units: h m s"
 msgstr "数字だけなら分 (t 25 = 25分) · 単位: h/時間 m/分 s/秒"
 
-#: src/timer.c:509
+#: src/timer.c:519
 #, c-format
 msgid "%s left  %s"
 msgstr "残り %s  %s"
 
-#: src/timer.c:510
+#: src/timer.c:520
 #, c-format
 msgid "Ends at %s · Enter: cancel"
 msgstr "%s に終了 · Enter: キャンセル"

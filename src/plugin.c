@@ -641,6 +641,7 @@ on_free_data (XfcePanelPlugin *plugin, Nut *n)
   nut_files_shutdown ();
   nut_clip_shutdown ();
   nut_timer_shutdown ();
+  nut_cmd_shutdown ();
   nut_emoji_shutdown ();
   nut_apps_shutdown ();
   g_free (n->web_url);

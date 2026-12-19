@@ -537,36 +537,6 @@ launch_ctx (NutLauncher *l)
 }
 
 static void
-spawn_shell (const char *cmd, gboolean terminal)
-{
-  GError *err = NULL;
-  char **env = nut_i18n_child_environ (); /* user's language, not ours */
-  if (terminal)
-    {
-      char *script = g_strdup_printf ("%s; exec \"${SHELL:-/bin/sh}\"", cmd);
-      const char *argv[] = { "exo-open", "--launch", "TerminalEmulator", "sh", "-c", script, NULL };
-      if (!g_spawn_async (g_get_home_dir (), (char **) argv, env, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err))
-        {
-          g_clear_error (&err);
-          const char *argv2[] = { "x-terminal-emulator", "-e", "sh", "-c", script, NULL };
-          g_spawn_async (g_get_home_dir (), (char **) argv2, env, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &err);
-        }
-      g_free (script);
-    }
-  else
-    {
-      const char *argv[] = { "/bin/sh", "-c", cmd, NULL };
-      g_spawn_async (g_get_home_dir (), (char **) argv, env, 0, NULL, NULL, NULL, &err);
-    }
-  g_strfreev (env);
-  if (err)
-    {
-      g_warning ("nut-launcher: %s", err->message);
-      g_error_free (err);
-    }
-}
-
-static void
 open_uri (NutLauncher *l, const char *uri)
 {
   GError *err = NULL;
@@ -617,7 +587,7 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
       gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_PRIMARY), r->data, -1);
       break;
     case NUT_KIND_SYS:
-      spawn_shell (r->data, FALSE);
+      nut_cmd_run (r->data, NUT_CMD_QUIET);
       break;
     case NUT_KIND_URL:
       open_uri (l, r->data);
@@ -634,7 +604,7 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
         open_path (l, r->data);
       break;
     case NUT_KIND_CMD:
-      spawn_shell (r->data, shift);
+      nut_cmd_run (r->data, shift ? NUT_CMD_TERMINAL : NUT_CMD_NOTIFY);
       break;
     case NUT_KIND_WINDOW:
       {

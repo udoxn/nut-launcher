@@ -5,6 +5,10 @@
 #include "nut.h"
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <glib/gstdio.h>
 
 /* ------------------------------------------------------------------ calc */
 
@@ -363,12 +367,268 @@ test_emoji_japanese (void)
   nut_emoji_shutdown ();
 }
 
+/* -------------------------------------------------------------- commands */
+
+static int cmd_failures;
+static char *cmd_reason, *cmd_err;
+
+static void
+on_cmd_failed (const char *cmd, const char *reason, const char *err)
+{
+  cmd_failures++;
+  g_free (cmd_reason);
+  g_free (cmd_err);
+  cmd_reason = g_strdup (reason);
+  cmd_err = g_strdup (err);
+}
+
+static void
+spin (int ms)
+{
+  gint64 end = g_get_monotonic_time () + ms * 1000;
+  while (g_get_monotonic_time () < end)
+    if (!g_main_context_iteration (NULL, FALSE))
+      g_usleep (2000);
+}
+
+/* Runs a command that must fail; returns how long the report took (ms). */
+static int
+cmd_fail (const char *cmd, const char *reason)
+{
+  gint64 t0 = g_get_monotonic_time ();
+  cmd_failures = 0;
+  nut_cmd_set_failed_cb (on_cmd_failed);
+  nut_cmd_run (cmd, NUT_CMD_NOTIFY);
+  while (!cmd_failures && g_get_monotonic_time () - t0 < 10 * G_USEC_PER_SEC)
+    spin (5);
+  g_assert_cmpint (cmd_failures, ==, 1);
+  if (reason)
+    g_assert_cmpstr (cmd_reason, ==, reason);
+  return (g_get_monotonic_time () - t0) / 1000;
+}
+
+static void
+cmd_silent (const char *cmd)
+{
+  cmd_failures = 0;
+  nut_cmd_set_failed_cb (on_cmd_failed);
+  nut_cmd_run (cmd, NUT_CMD_NOTIFY);
+  spin (300);
+  g_assert_cmpint (cmd_failures, ==, 0);
+  g_assert_cmpint (waitpid (-1, NULL, WNOHANG), ==, -1); /* finished and reaped */
+}
+
+static char *
+wait_file (const char *path)
+{
+  char *s = NULL;
+  for (int i = 0; i < 500 && !s; i++)
+    {
+      spin (10);
+      if (g_file_get_contents (path, &s, NULL, NULL) && !*s)
+        g_clear_pointer (&s, g_free);
+    }
+  g_assert_nonnull (s);
+  g_unlink (path);
+  return g_strchomp (s);
+}
+
+static int
+count_fds (void)
+{
+  int n = 0;
+  GDir *d = g_dir_open ("/proc/self/fd", 0, NULL);
+  while (g_dir_read_name (d))
+    n++;
+  g_dir_close (d);
+  return n;
+}
+
+static void
+test_cmd_result (void)
+{
+  cmd_silent ("true");
+  cmd_silent ("echo warning >&2");        /* stderr alone is no failure */
+  cmd_silent ("kill -TERM $$");           /* asked to quit */
+  cmd_silent ("sh -c 'kill -TERM $$'; exit $?");
+  cmd_fail ("echo out; echo oops >&2; exit 3", "Exit code 3");
+  g_assert_cmpstr (cmd_err, ==, "oops");
+  cmd_fail ("exit 1", "Exit code 1");
+  g_assert_cmpstr (cmd_err, ==, "");
+  cmd_fail ("nut-no-such-command", "Exit code 127");
+  g_assert_nonnull (strstr (cmd_err, "not found"));
+  cmd_fail ("echo 'unclosed", NULL);
+  cmd_fail ("kill -KILL $$", NULL);
+  g_assert_true (g_str_has_prefix (cmd_reason, "Killed by signal 9"));
+}
+
+static void
+test_cmd_output (void)
+{
+  cmd_fail ("for i in 1 2 3 4 5 6 7; do echo line$i >&2; done; exit 1", NULL);
+  g_assert_cmpstr (cmd_err, ==, "line3\nline4\nline5\nline6\nline7");
+  cmd_fail ("printf '\\033[1;31mred\\033[0m \\377 <b>&' >&2; exit 1", NULL);
+  g_assert_cmpstr (cmd_err, ==, "red \xef\xbf\xbd <b>&");
+  /* large output, cut inside multi-byte characters */
+  cmd_fail ("yes あいう | tr -d '\\n' | head -c 5000000 >&2; exit 1", NULL);
+  g_assert_true (g_utf8_validate (cmd_err, -1, NULL));
+  g_assert_cmpint (g_utf8_strlen (cmd_err, -1), ==, 400);
+}
+
+static void
+test_cmd_daemon (void)
+{
+  char *path = g_build_filename (g_get_user_data_dir (), "daemon", NULL);
+  g_setenv ("NUT_TEST_OUT", path, TRUE);
+
+  /* a child holding stderr open does not delay the result */
+  g_assert_cmpint (cmd_fail ("sleep 3 & echo bad >&2; exit 2", "Exit code 2"), <, 2000);
+  g_assert_cmpstr (cmd_err, ==, "bad");
+  cmd_silent ("sleep 2 &");
+
+  /* it survives the plugin going away, even while writing to stderr */
+  nut_cmd_run ("sleep 0.4; echo noise >&2 && echo alive > \"$NUT_TEST_OUT\"", NUT_CMD_NOTIFY);
+  nut_cmd_shutdown ();
+  char *s = wait_file (path);
+  g_assert_cmpstr (s, ==, "alive");
+  g_free (s);
+  while (waitpid (-1, NULL, 0) > 0) /* abandoned on purpose above */
+    ;
+
+  /* and runs in its own session */
+  cmd_silent ("cut -d' ' -f6 /proc/$$/stat > \"$NUT_TEST_OUT\"");
+  s = wait_file (path);
+  g_assert_cmpint (atoi (s), >, 0);
+  g_assert_cmpint (atoi (s), !=, getsid (0));
+  g_free (s);
+  g_free (path);
+}
+
+static void
+test_cmd_no_leaks (void)
+{
+  cmd_silent ("true");
+  int before = count_fds ();
+  for (int i = 0; i < 50; i++)
+    nut_cmd_run (i % 2 ? "true" : "echo x >&2; exit 1", NUT_CMD_NOTIFY);
+  cmd_failures = 0;
+  spin (1500);
+  g_assert_cmpint (cmd_failures, ==, 25);
+  g_assert_cmpint (count_fds (), ==, before);
+  g_assert_cmpint (waitpid (-1, NULL, WNOHANG), ==, -1); /* no zombies */
+}
+
+/* The real notification, received by a fake daemon on a private bus. */
+static char *note_summary, *note_body;
+
+static void
+on_notify_call (GDBusConnection *c, const char *sender, const char *path, const char *iface,
+                const char *method, GVariant *params, GDBusMethodInvocation *inv, gpointer u)
+{
+  g_free (note_summary);
+  g_free (note_body);
+  g_variant_get_child (params, 3, "s", &note_summary);
+  g_variant_get_child (params, 4, "s", &note_body);
+  g_dbus_method_invocation_return_value (inv, g_variant_new ("(u)", 1));
+}
+
+static void
+test_cmd_notification (void)
+{
+  char *daemon = g_find_program_in_path ("dbus-daemon");
+  if (!daemon)
+    {
+      g_test_skip ("dbus-daemon is not installed");
+      return;
+    }
+  g_free (daemon);
+  GTestDBus *tb = g_test_dbus_new (G_TEST_DBUS_NONE);
+  g_test_dbus_up (tb);
+  /* a connection of its own: the code under test must not rely on ours */
+  GDBusConnection *c = g_dbus_connection_new_for_address_sync (
+    g_test_dbus_get_bus_address (tb),
+    G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION, NULL, NULL, NULL);
+  g_assert_nonnull (c);
+  GDBusNodeInfo *info = g_dbus_node_info_new_for_xml (
+    "<node><interface name='org.freedesktop.Notifications'><method name='Notify'>"
+    "<arg type='s' direction='in'/><arg type='u' direction='in'/><arg type='s' direction='in'/>"
+    "<arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='as' direction='in'/>"
+    "<arg type='a{sv}' direction='in'/><arg type='i' direction='in'/><arg type='u' direction='out'/>"
+    "</method></interface></node>", NULL);
+  static const GDBusInterfaceVTable vt = { .method_call = on_notify_call };
+  guint reg = g_dbus_connection_register_object (c, "/org/freedesktop/Notifications", info->interfaces[0],
+                                                 &vt, NULL, NULL, NULL);
+  GVariant *v = g_dbus_connection_call_sync (c, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                             "org.freedesktop.DBus", "RequestName",
+                                             g_variant_new ("(su)", "org.freedesktop.Notifications", 0),
+                                             NULL, 0, -1, NULL, NULL);
+  g_assert_nonnull (v);
+  g_variant_unref (v);
+
+  const char *cmd = "echo '<b> & co' >&2; exit 4";
+  nut_cmd_set_failed_cb (NULL);
+  nut_cmd_run (cmd, NUT_CMD_NOTIFY);
+  for (int i = 0; i < 500 && !note_body; i++)
+    spin (10);
+  g_assert_nonnull (note_summary);
+  g_assert_nonnull (strstr (note_summary, cmd));
+  g_assert_cmpstr (note_body, ==, "Exit code 4\n&lt;b&gt; &amp; co");
+  spin (50); /* let the reply arrive */
+
+  g_free (note_summary);
+  g_free (note_body);
+  g_dbus_connection_unregister_object (c, reg);
+  g_dbus_node_info_unref (info);
+  g_dbus_connection_close_sync (c, NULL, NULL);
+  g_object_unref (c);
+  g_test_dbus_down (tb);
+  g_object_unref (tb);
+}
+
+/* A fake exo-open runs the wrapper; $SHELL must be reached every time. */
+static void
+test_cmd_terminal (void)
+{
+  const char *dir = g_get_user_data_dir ();
+  char *exo = g_build_filename (dir, "exo-open", NULL);
+  char *shell = g_build_filename (dir, "shell", NULL);
+  char *out = g_build_filename (dir, "term", NULL);
+  char *old_path = g_strdup (g_getenv ("PATH")), *old_shell = g_strdup (g_getenv ("SHELL"));
+  char *path = g_strconcat (dir, ":", old_path, NULL);
+  g_assert_true (g_file_set_contents (exo, "#!/bin/sh\nshift 2\nexec \"$@\" 2>/dev/null\n", -1, NULL));
+  g_assert_true (g_file_set_contents (shell, "#!/bin/sh\necho open > \"$NUT_TEST_OUT\"\n", -1, NULL));
+  g_chmod (exo, 0755);
+  g_chmod (shell, 0755);
+  g_setenv ("PATH", path, TRUE);
+  g_setenv ("SHELL", shell, TRUE);
+  g_setenv ("NUT_TEST_OUT", out, TRUE);
+
+  const char *cmds[] = {
+    "true", "sleep 0 &", "true # comment", "true \\", "echo 'unclosed", "exit 1",
+    "kill -INT 0", /* Ctrl+C: the whole foreground group */
+  };
+  for (guint i = 0; i < G_N_ELEMENTS (cmds); i++)
+    {
+      g_test_message ("%s", cmds[i]);
+      nut_cmd_run (cmds[i], NUT_CMD_TERMINAL);
+      char *s = wait_file (out);
+      g_assert_true (g_str_equal (s, "open"));
+      g_free (s);
+    }
+  g_setenv ("PATH", old_path, TRUE);
+  if (old_shell)
+    g_setenv ("SHELL", old_shell, TRUE);
+  g_free (old_path); g_free (old_shell); g_free (path);
+  g_free (exo); g_free (shell); g_free (out);
+}
+
 int
 main (int argc, char **argv)
 {
   /* never touch the real usage history */
   char *tmp = g_dir_make_tmp ("nut-test-XXXXXX", NULL);
   g_setenv ("XDG_DATA_HOME", tmp, TRUE);
+  g_setenv ("XDG_CACHE_HOME", tmp, TRUE);
   g_setenv ("LANGUAGE", "en", TRUE);
 
   g_test_init (&argc, &argv, NULL);
@@ -389,7 +649,15 @@ main (int argc, char **argv)
   g_test_add_func ("/match/kana", test_match_kana);
   g_test_add_func ("/emoji/english", test_emoji);
   g_test_add_func ("/emoji/japanese", test_emoji_japanese);
+  g_test_add_func ("/cmd/result", test_cmd_result);
+  g_test_add_func ("/cmd/output", test_cmd_output);
+  g_test_add_func ("/cmd/daemon", test_cmd_daemon);
+  g_test_add_func ("/cmd/no-leaks", test_cmd_no_leaks);
+  g_test_add_func ("/cmd/notification", test_cmd_notification);
+  g_test_add_func ("/cmd/terminal", test_cmd_terminal);
   int rc = g_test_run ();
+  g_free (cmd_reason);
+  g_free (cmd_err);
 
   /* remove the scratch history */
   char *cmd = g_strdup_printf ("rm -rf '%s'", tmp);

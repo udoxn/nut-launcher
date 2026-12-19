@@ -41,7 +41,7 @@ Type `?` in the launcher to see every command. Pressing Enter on a help row puts
 | any text | Applications, open windows, files in your home folder, system actions (lock, suspend, log out) |
 | `1+2*3`, `sqrt(2)`, `=pi` | Calculator. Enter copies the result |
 | `example.com` | Open the URL |
-| `>command` | Run a shell command (Shift+Enter runs it in a terminal) |
+| `>command` | Run a shell command in the background; a notification appears if it fails (Shift+Enter runs it in a terminal) |
 | `?text` | Web search |
 | `~/`, `/` | Open a path (Tab completes) |
 | `t 5m`, `t 1h30m meeting`, `t 15:30` | Start a timer. A bare number means minutes. `t ` alone lists running timers; Enter cancels one |
@@ -78,6 +78,7 @@ Kept in memory only (up to 200 entries, never written to disk). Text copied by p
 - `src/clip.c` clipboard history
 - `src/emoji.c` emoji search (reads IBus `.dict` GVariant files directly; no libibus)
 - `src/timer.c` timers (notifications via org.freedesktop.Notifications over GDBus)
+- `src/cmd.c` runs shell commands and reports failures
 - `src/calc.c` expression parser, `src/match.c` text normalization and scoring, `src/history.c` launch counts
 - `po/` translations
 
@@ -91,7 +92,7 @@ make fuzz                     # fuzz the text parsers for 60 s
 make fuzz FUZZ_SECONDS=600
 ```
 
-`tests/test-core.c` covers the calculator, timer parsing, text folding/matching and emoji ranking (emoji tests are skipped without `ibus-data`). `tests/fuzz-parsers.c` feeds random input to everything typed text passes through; with `clang` installed it is a libFuzzer target, otherwise a small built-in driver is used. A crashing input is saved as `build/fuzz-crash-*` and can be replayed with `build/fuzz-parsers <file>`.
+`tests/test-core.c` covers the calculator, timer parsing, text folding/matching, emoji ranking and shell commands (failures, daemons, terminal wrapper) (emoji tests are skipped without `ibus-data`). `tests/fuzz-parsers.c` feeds random input to everything typed text passes through; with `clang` installed it is a libFuzzer target, otherwise a small built-in driver is used. A crashing input is saved as `build/fuzz-crash-*` and can be replayed with `build/fuzz-parsers <file>`.
 
 ## Translations
 

@@ -85,6 +85,17 @@ void  nut_emoji_shutdown (void);
 gboolean nut_calc_eval   (const char *expr, double *out);
 char    *nut_calc_format (double v);
 
+/* cmd.c ------------------------------------------------------------------ */
+typedef enum {
+  NUT_CMD_NOTIFY,    /* in the background, notify when it fails */
+  NUT_CMD_QUIET,     /* in the background, ignore the result */
+  NUT_CMD_TERMINAL,
+} NutCmdMode;
+typedef void (*NutCmdFailed) (const char *cmd, const char *reason, const char *err);
+void  nut_cmd_run           (const char *cmd, NutCmdMode mode);
+void  nut_cmd_set_failed_cb (NutCmdFailed cb);   /* tests: replaces the notification */
+void  nut_cmd_shutdown      (void);
+
 /* files.c ---------------------------------------------------------------- */
 void  nut_files_set_enabled (gboolean enabled);
 void  nut_files_refresh     (gboolean force);

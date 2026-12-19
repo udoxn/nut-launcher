@@ -1,6 +1,7 @@
 src/apps.c
 src/calc.c
 src/clip.c
+src/cmd.c
 src/emoji.c
 src/files.c
 src/i18n.c

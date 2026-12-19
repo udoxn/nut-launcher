@@ -41,7 +41,7 @@ xfce4-panel -r        # インストール済みのものを更新するとき�
 | 文字列 | アプリ、開いているウィンドウ、ホーム内のファイル、システム操作(ロック・サスペンド・ログアウト) |
 | `1+2*3`, `sqrt(2)`, `=pi` | 計算。Enter で結果をコピー |
 | `example.com` | URL を開く |
-| `>コマンド` | シェルコマンドを実行(Shift+Enter で端末内で実行) |
+| `>コマンド` | シェルコマンドを裏で実行し、失敗したら通知(Shift+Enter で端末内で実行) |
 | `?語句` | Web 検索 |
 | `~/`, `/` | パスを開く(Tab で補完) |
 | `t 5m`, `t 1h30m 会議`, `t 3分 カップ麺`, `t 15:30` | タイマー開始。数字だけなら分。`t ` だけで実行中の一覧、Enter で取消 |
@@ -78,6 +78,7 @@ xfce4-panel -r        # インストール済みのものを更新するとき�
 - `src/clip.c` クリップボード履歴
 - `src/emoji.c` 絵文字検索(IBus の `.dict` を GVariant として直接読み込み、libibus は不使用)
 - `src/timer.c` タイマー(通知は org.freedesktop.Notifications を GDBus で呼び出し)
+- `src/cmd.c` シェルコマンドの実行と失敗の通知
 - `src/calc.c` 計算式パーサ、`src/match.c` 文字列の正規化とスコアリング、`src/history.c` 起動回数
 - `po/` 翻訳
 
@@ -91,7 +92,7 @@ make fuzz                     # 入力の解析処理を60秒間ファジング
 make fuzz FUZZ_SECONDS=600
 ```
 
-`tests/test-core.c` は電卓・タイマーの入力解析・文字列の正規化と照合・絵文字の並び順をテストします(`ibus-data` が無い環境では絵文字のテストはスキップ)。`tests/fuzz-parsers.c` は入力文字列が通る処理すべてにランダムな入力を与えます。`clang` があれば libFuzzer を、無ければ内蔵の簡易ドライバを使います。クラッシュした入力は `build/fuzz-crash-*` に保存され、`build/fuzz-parsers <ファイル>` で再現できます。
+`tests/test-core.c` は電卓・タイマーの入力解析・文字列の正規化と照合・絵文字の並び順・シェルコマンド(失敗の検出、デーモン、端末での実行)をテストします(`ibus-data` が無い環境では絵文字のテストはスキップ)。`tests/fuzz-parsers.c` は入力文字列が通る処理すべてにランダムな入力を与えます。`clang` があれば libFuzzer を、無ければ内蔵の簡易ドライバを使います。クラッシュした入力は `build/fuzz-crash-*` に保存され、`build/fuzz-parsers <ファイル>` で再現できます。
 
 ## 翻訳
 
