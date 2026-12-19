@@ -56,6 +56,15 @@ build/test-core: tests/test-core.c $(SAN_OBJ)
 check: build/test-core
 	$(SAN_ENV) build/test-core
 
+# Popup, clipboard and window switching, on a virtual display with its own
+# session bus (needs xvfb, xfwm4 and dbus-run-session).
+build/test-ui: tests/test-ui.c $(SAN_OBJ)
+	$(CC) $(CFLAGS) $(SAN_CFLAGS) -Isrc $(shell pkg-config --cflags $(PKGS_CORE)) \
+	  -o $@ $^ $(shell pkg-config --libs $(PKGS_CORE)) -lm
+
+check-ui: build/test-ui
+	tests/run-ui.sh build/test-ui
+
 # Fuzz the text parsers (calculator, timer, fold/match). With clang this uses
 # libFuzzer; otherwise a small random/mutation driver built with gcc.
 #   make fuzz                      # 60 seconds
@@ -118,4 +127,4 @@ uninstall:
 clean:
 	rm -rf build src/*.o libnut-launcher.so nut-launcher-test po/*.mo po/locale $(DESKTOP)
 
-.PHONY: all install uninstall clean pot update-po check fuzz
+.PHONY: all install uninstall clean pot update-po check check-ui fuzz

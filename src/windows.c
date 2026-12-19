@@ -9,6 +9,10 @@
 #include <X11/Xatom.h>
 #include <string.h>
 
+/* _NET_WM_DESKTOP of a sticky window. Xlib sign-extends 32-bit properties to
+ * long, so compare as guint32. */
+#define ALL_DESKTOPS 0xFFFFFFFFu
+
 typedef struct {
   Window xid;
   char *title;
@@ -185,7 +189,7 @@ nut_windows_refresh (GtkWidget *self)
       long *desk = (long *) get_prop (dpy, w, atom ("_NET_WM_DESKTOP"), XA_CARDINAL, 32, &nd, 1);
       if (desk)
         {
-          x->desktop = desk[0] == 0xFFFFFFFF ? -1 : desk[0];
+          x->desktop = (guint32) desk[0] == ALL_DESKTOPS ? -1 : desk[0];
           XFree (desk);
         }
       g_ptr_array_add (wins, x);
@@ -301,7 +305,7 @@ nut_windows_activate (const char *xid_str, guint32 timestamp)
   long *desk = (long *) get_prop (dpy, w, atom ("_NET_WM_DESKTOP"), XA_CARDINAL, 32, &nd, 1);
   if (desk)
     {
-      if (desk[0] != 0xFFFFFFFF)
+      if ((guint32) desk[0] != ALL_DESKTOPS)
         {
           XEvent e = { 0 };
           e.xclient.type = ClientMessage;

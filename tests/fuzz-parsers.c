@@ -47,6 +47,8 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
       g_free (label);
     }
 
+  nut_is_url (s);
+
   /* matching in both directions, fuzzy on and off */
   static const char *hays[] = { "firefox web browser", "|fire|camp fire|", "てきすとえでぃた", "a" };
   for (guint i = 0; i < G_N_ELEMENTS (hays); i++)

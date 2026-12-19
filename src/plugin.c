@@ -35,6 +35,9 @@ typedef struct {
   GtkWidget *accel_button;
   GtkWidget *accel_status;
   gboolean capturing;
+
+  guint prewarm_id;
+  guint reopen_id;
 } Nut;
 
 /* ------------------------------------------------------------ shortcuts */
@@ -80,7 +83,8 @@ remove_our_shortcuts (Nut *n)
   XfconfChannel *ch = shortcuts_channel (n);
   if (!ch)
     return;
-  while ((a = current_accel (n)))
+  /* bounded: a locked or system-wide entry survives the reset */
+  for (int i = 0; i < 16 && (a = current_accel (n)); i++)
     {
       char *prop = g_strconcat ("/commands/custom/", a, NULL);
       xfconf_channel_reset_property (ch, prop, FALSE);
@@ -252,6 +256,7 @@ static gboolean
 prewarm (gpointer data)
 {
   Nut *n = data;
+  n->prewarm_id = 0;
   get_launcher (n);
   nut_files_refresh (FALSE);
   return G_SOURCE_REMOVE;
@@ -260,11 +265,7 @@ prewarm (gpointer data)
 static void
 on_button_clicked (GtkButton *b, Nut *n)
 {
-  NutLauncher *l = get_launcher (n);
-  /* a click outside the popup hides it via focus-out first; don't reopen */
-  if (nut_launcher_recently_hidden (l))
-    return;
-  nut_launcher_toggle (l);
+  nut_launcher_toggle (get_launcher (n));
 }
 
 static gboolean
@@ -454,6 +455,9 @@ on_opacity_changed (GtkRange *r, Nut *n)
 static void
 on_dialog_response (GtkDialog *d, int resp, Nut *n)
 {
+  if (n->reopen_id)
+    g_source_remove (n->reopen_id);
+  n->reopen_id = 0;
   stop_capture (n);
   if (!strstr (n->web_url, "%s"))
     {
@@ -476,6 +480,7 @@ static gboolean
 reopen_dialog (gpointer data)
 {
   Nut *n = data;
+  n->reopen_id = 0;
   if (n->dialog)
     {
       on_dialog_response (GTK_DIALOG (n->dialog), GTK_RESPONSE_CLOSE, n);
@@ -499,7 +504,8 @@ on_language_changed (GtkComboBox *c, Nut *n)
   nut_apps_invalidate ();
   g_clear_pointer (&n->launcher, nut_launcher_free);
   update_timer_display (n);
-  g_idle_add (reopen_dialog, n);
+  if (!n->reopen_id)
+    n->reopen_id = g_idle_add (reopen_dialog, n);
 }
 
 static GtkWidget *
@@ -524,6 +530,7 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
                                            GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (plugin))),
                                            GTK_DIALOG_DESTROY_WITH_PARENT,
                                            _("_Close"), GTK_RESPONSE_CLOSE, NULL);
+  g_signal_connect (n->dialog, "destroy", G_CALLBACK (gtk_widget_destroyed), &n->dialog);
   gtk_window_set_icon_name (GTK_WINDOW (n->dialog), "nut-launcher-symbolic");
   gtk_window_set_position (GTK_WINDOW (n->dialog), GTK_WIN_POS_CENTER);
 
@@ -635,6 +642,10 @@ on_about (XfcePanelPlugin *plugin, Nut *n)
 static void
 on_free_data (XfcePanelPlugin *plugin, Nut *n)
 {
+  if (n->prewarm_id)
+    g_source_remove (n->prewarm_id);
+  if (n->reopen_id)
+    g_source_remove (n->reopen_id);
   if (n->dialog)
     gtk_widget_destroy (n->dialog);
   nut_launcher_free (n->launcher);
@@ -721,7 +732,7 @@ construct (XfcePanelPlugin *plugin)
   xfce_panel_plugin_menu_show_about (plugin);
 
   /* build caches shortly after login, off the critical path */
-  g_timeout_add_seconds (3, prewarm, n);
+  n->prewarm_id = g_timeout_add_seconds (3, prewarm, n);
 }
 
 XFCE_PANEL_PLUGIN_REGISTER (construct);

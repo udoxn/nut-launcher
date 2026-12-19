@@ -88,11 +88,12 @@ xfce4-panel -r        # インストール済みのものを更新するとき�
 
 ```sh
 make check                    # 単体テスト(AddressSanitizer/UBSan 付きでビルド)
+make check-ui                 # 画面・クリップボード・ウィンドウのテスト(仮想ディスプレイ)
 make fuzz                     # 入力の解析処理を60秒間ファジング
 make fuzz FUZZ_SECONDS=600
 ```
 
-`tests/test-core.c` は電卓・タイマーの入力解析・文字列の正規化と照合・絵文字の並び順・シェルコマンド(失敗の検出、デーモン、端末での実行)をテストします(`ibus-data` が無い環境では絵文字のテストはスキップ)。`tests/fuzz-parsers.c` は入力文字列が通る処理すべてにランダムな入力を与えます。`clang` があれば libFuzzer を、無ければ内蔵の簡易ドライバを使います。クラッシュした入力は `build/fuzz-crash-*` に保存され、`build/fuzz-parsers <ファイル>` で再現できます。
+`tests/test-core.c` は電卓・タイマーの入力解析・文字列の正規化と照合・絵文字の並び順・ファイルとアプリの検索・使用履歴・タイマー・シェルコマンド(失敗の検出、デーモン、端末での実行)をテストします(`ibus-data` が無い環境では絵文字のテストはスキップ)。`tests/test-ui.c` は仮想の X サーバー上で実際の画面を操作します(コンポジットあり・なしの両方)。`xvfb`・`xfwm4`・`dbus-daemon` が必要で、普段の画面・クリップボード・設定には影響しません。`tests/fuzz-parsers.c` は入力文字列が通る処理すべてにランダムな入力を与えます。`clang` があれば libFuzzer を、無ければ内蔵の簡易ドライバを使います。クラッシュした入力は `build/fuzz-crash-*` に保存され、`build/fuzz-parsers <ファイル>` で再現できます。
 
 ## 翻訳
 

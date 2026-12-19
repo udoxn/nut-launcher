@@ -20,9 +20,10 @@ struct _NutLauncher {
   GPtrArray *results;     /* NutResult, in display order */
   char      *web_tmpl;
   gint64     shown_at;
-  gint64     hidden_at;
+  gint64     focus_lost_at; /* when losing the focus last closed us */
   gboolean   popup_open;   /* entry's context menu is up (it takes the focus) */
   guint      popup_check;
+  gboolean   composing;    /* input method has uncommitted text */
   gboolean   path_mode;
   gboolean   timer_mode;
   guint      timer_tick;   /* live countdown while the timer list is shown */
@@ -140,30 +141,6 @@ search_sys (const char *needle, GPtrArray *out)
       g_ptr_array_add (out, nut_result_new (NUT_KIND_SYS, s, title, NULL, ic, a->cmd));
       g_object_unref (ic);
     }
-}
-
-static gboolean
-looks_like_url (const char *q)
-{
-  if (strchr (q, ' '))
-    return FALSE;
-  if (g_str_has_prefix (q, "http://") || g_str_has_prefix (q, "https://") ||
-      g_str_has_prefix (q, "file://") || g_str_has_prefix (q, "ftp://"))
-    return TRUE;
-  if (g_str_has_prefix (q, "www.") && strchr (q + 4, '.'))
-    return TRUE;
-  /* bare domain like example.com or example.co.jp/path */
-  const char *dot = strrchr (q, '.');
-  const char *slash = strchr (q, '/');
-  if (slash && dot > slash)
-    dot = NULL;
-  if (!dot || dot == q)
-    return FALSE;
-  static const char *tlds[] = { "com", "org", "net", "jp", "io", "dev", "app", "co", "info", "edu", "gov", NULL };
-  char *tld = g_strndup (dot + 1, slash ? (gsize) (slash - dot - 1) : strlen (dot + 1));
-  gboolean ok = g_strv_contains (tlds, tld);
-  g_free (tld);
-  return ok;
 }
 
 static void
@@ -339,7 +316,7 @@ run_search (NutLauncher *l, const char *raw_in)
       g_free (s);
     }
 
-  if (looks_like_url (raw))
+  if (nut_is_url (raw))
     {
       char *uri = strstr (raw, "://") ? g_strdup (raw) : g_strconcat ("https://", raw, NULL);
       GIcon *ic = g_themed_icon_new_with_default_fallbacks ("web-browser");
@@ -360,6 +337,8 @@ run_search (NutLauncher *l, const char *raw_in)
   add_web (l, raw, res);
 
 done:
+  if (res->len > MAX_ROWS) /* many timers */
+    g_ptr_array_set_size (res, MAX_ROWS);
   g_free (raw);
   return res;
 }
@@ -669,7 +648,7 @@ complete_path (NutLauncher *l)
   const char *home = g_get_home_dir ();
   size_t hl = strlen (home);
   const char *cur = gtk_entry_get_text (GTK_ENTRY (l->entry));
-  char *show = (cur[0] == '~' && strncmp (t, home, hl) == 0) ? g_strconcat ("~", t + hl, NULL)
+  char *show = (cur[0] == '~' && strncmp (t, home, hl) == 0 && t[hl] == '/') ? g_strconcat ("~", t + hl, NULL)
                                                              : g_strdup (t);
   gtk_entry_set_text (GTK_ENTRY (l->entry), show);
   gtk_editable_set_position (GTK_EDITABLE (l->entry), -1);
@@ -683,6 +662,10 @@ static gboolean
 on_key (GtkWidget *w, GdkEventKey *ev, NutLauncher *l)
 {
   GdkModifierType mods = ev->state & gtk_accelerator_get_default_mod_mask ();
+  guint lower = gdk_keyval_to_lower (ev->keyval); /* Caps Lock */
+
+  if (l->composing)
+    return FALSE; /* Enter, arrows, Esc… belong to the input method */
 
   switch (ev->keyval)
     {
@@ -729,12 +712,12 @@ on_key (GtkWidget *w, GdkEventKey *ev, NutLauncher *l)
       return TRUE;
     }
 
-  if (mods == GDK_CONTROL_MASK && (ev->keyval == GDK_KEY_n || ev->keyval == GDK_KEY_j))
+  if (mods == GDK_CONTROL_MASK && (lower == GDK_KEY_n || lower == GDK_KEY_j))
     {
       move_selection (l, 1);
       return TRUE;
     }
-  if (mods == GDK_CONTROL_MASK && (ev->keyval == GDK_KEY_p || ev->keyval == GDK_KEY_k))
+  if (mods == GDK_CONTROL_MASK && (lower == GDK_KEY_p || lower == GDK_KEY_k))
     {
       move_selection (l, -1);
       return TRUE;
@@ -771,11 +754,26 @@ on_changed (GtkEditable *e, NutLauncher *l)
 }
 
 static void
+on_preedit (GtkEntry *e, const char *preedit, NutLauncher *l)
+{
+  l->composing = preedit && *preedit;
+  gtk_widget_set_visible (l->placeholder,
+                          !l->composing && gtk_entry_get_text_length (GTK_ENTRY (l->entry)) == 0);
+}
+
+static void
 on_row_activated (GtkListBox *box, GtkListBoxRow *row, NutLauncher *l)
 {
   GdkModifierType mods = 0;
   gtk_get_current_event_state (&mods);
   activate (l, gtk_list_box_row_get_index (row), mods & gtk_accelerator_get_default_mod_mask ());
+}
+
+static void
+hide_unfocused (NutLauncher *l)
+{
+  nut_launcher_hide (l);
+  l->focus_lost_at = g_get_monotonic_time ();
 }
 
 /* After the context menu closes, focus normally comes back to us. If the
@@ -786,7 +784,7 @@ check_focus_after_popup (gpointer data)
   NutLauncher *l = data;
   l->popup_check = 0;
   if (!l->popup_open && gtk_widget_get_visible (l->win) && !gtk_window_is_active (GTK_WINDOW (l->win)))
-    nut_launcher_hide (l);
+    hide_unfocused (l);
   return G_SOURCE_REMOVE;
 }
 
@@ -812,7 +810,8 @@ on_populate_popup (GtkEntry *entry, GtkWidget *popup, NutLauncher *l)
 static gboolean
 on_focus_out (GtkWidget *w, GdkEventFocus *ev, NutLauncher *l)
 {
-  if (l->popup_open)
+  /* also arrives after we hid ourselves; presenting would show us again */
+  if (l->popup_open || !gtk_widget_get_visible (l->win))
     return FALSE;
 
   /* The hotkey daemon may briefly hold focus right after we appear */
@@ -822,7 +821,7 @@ on_focus_out (GtkWidget *w, GdkEventFocus *ev, NutLauncher *l)
                                     gdk_x11_get_server_time (gtk_widget_get_window (l->win)));
       return FALSE;
     }
-  nut_launcher_hide (l);
+  hide_unfocused (l);
   return FALSE;
 }
 
@@ -921,11 +920,16 @@ nut_launcher_new (void)
 {
   NutLauncher *l = g_new0 (NutLauncher, 1);
 
-  GtkCssProvider *p = gtk_css_provider_new ();
-  gtk_css_provider_load_from_data (p, css, -1, NULL);
-  gtk_style_context_add_provider_for_screen (gdk_screen_get_default (), GTK_STYLE_PROVIDER (p),
-                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-  g_object_unref (p);
+  static gboolean css_loaded; /* once, also when the launcher is recreated */
+  if (!css_loaded)
+    {
+      GtkCssProvider *p = gtk_css_provider_new ();
+      gtk_css_provider_load_from_data (p, css, -1, NULL);
+      gtk_style_context_add_provider_for_screen (gdk_screen_get_default (), GTK_STYLE_PROVIDER (p),
+                                                 GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+      g_object_unref (p);
+      css_loaded = TRUE;
+    }
 
   l->win = gtk_window_new (GTK_WINDOW_TOPLEVEL);
   GtkWindow *win = GTK_WINDOW (l->win);
@@ -985,6 +989,7 @@ nut_launcher_new (void)
   gtk_box_pack_start (GTK_BOX (frame), l->list, FALSE, FALSE, 0);
 
   g_signal_connect (l->entry, "changed", G_CALLBACK (on_changed), l);
+  g_signal_connect (l->entry, "preedit-changed", G_CALLBACK (on_preedit), l);
   g_signal_connect (l->entry, "populate-popup", G_CALLBACK (on_populate_popup), l);
   g_signal_connect (l->win, "key-press-event", G_CALLBACK (on_key), l);
   g_signal_connect (l->win, "focus-out-event", G_CALLBACK (on_focus_out), l);
@@ -1082,6 +1087,7 @@ nut_launcher_show (NutLauncher *l)
 
   /* always start from an empty box (placeholder visible, no results).
    * set_text only emits "changed" if there was text, so refresh anyway. */
+  l->composing = FALSE;
   gtk_entry_set_text (GTK_ENTRY (l->entry), "");
   refresh (l);
   place (l);
@@ -1098,23 +1104,18 @@ nut_launcher_hide (NutLauncher *l)
 {
   if (!gtk_widget_get_visible (l->win))
     return;
-  l->hidden_at = g_get_monotonic_time ();
   gtk_widget_hide (l->win);
   nut_windows_clear ();
 }
 
-gboolean
-nut_launcher_recently_hidden (NutLauncher *l)
-{
-  return g_get_monotonic_time () - l->hidden_at < 300 * 1000;
-}
-
+/* Pressing the hotkey or the panel button takes the focus away first, which
+ * already closes the popup; the request that follows must not reopen it. */
 void
 nut_launcher_toggle (NutLauncher *l)
 {
   if (gtk_widget_get_visible (l->win))
     nut_launcher_hide (l);
-  else
+  else if (!l->focus_lost_at || g_get_monotonic_time () - l->focus_lost_at > 500 * 1000)
     nut_launcher_show (l);
 }
 

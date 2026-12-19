@@ -46,6 +46,9 @@ char *nut_fold   (const char *s);
 /* Score needle against already folded haystack. 0 = no match. */
 int   nut_match  (const char *hay, const char *needle, gboolean fuzzy);
 
+/* Something to open in the browser: URL or bare domain. */
+gboolean nut_is_url (const char *q);
+
 /* apps.c ----------------------------------------------------------------- */
 void  nut_apps_init    (void);
 void  nut_apps_search  (const char *needle, GPtrArray *out);
@@ -139,7 +142,6 @@ void         nut_launcher_free       (NutLauncher *l);
 void         nut_launcher_toggle     (NutLauncher *l);
 void         nut_launcher_show       (NutLauncher *l);
 void         nut_launcher_hide       (NutLauncher *l);
-gboolean     nut_launcher_recently_hidden (NutLauncher *l);
 void         nut_launcher_set_web_url (NutLauncher *l, const char *tmpl);
 void         nut_launcher_set_text   (NutLauncher *l, const char *text);
 /* background opacity, 0.3 .. 1.0 (only visible with a compositor) */

@@ -207,7 +207,8 @@ icon_for (const char *name, gboolean is_dir)
 static NutResult *
 make_file_result (const char *abs_path, const char *display_dir, int score, gboolean is_dir)
 {
-  char *base = g_path_get_basename (abs_path);
+  /* names may not be valid UTF-8; show a repaired one, keep the path as is */
+  char *base = g_filename_display_basename (abs_path);
   GIcon *ic = icon_for (base, is_dir);
   NutResult *r = nut_result_new (is_dir ? NUT_KIND_DIR : NUT_KIND_FILE, score,
                                  base, display_dir, ic, abs_path);
@@ -222,8 +223,13 @@ tilde (const char *abs)
   const char *home = g_get_home_dir ();
   size_t hl = strlen (home);
   if (strncmp (abs, home, hl) == 0 && (abs[hl] == '/' || abs[hl] == '\0'))
-    return g_strconcat ("~", abs + hl, NULL);
-  return g_strdup (abs);
+    {
+      char *rest = g_filename_display_name (abs + hl);
+      char *r = g_strconcat ("~", rest, NULL);
+      g_free (rest);
+      return r;
+    }
+  return g_filename_display_name (abs);
 }
 
 void

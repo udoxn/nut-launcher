@@ -140,3 +140,34 @@ nut_match (const char *hay, const char *needle, gboolean fuzzy)
     return 0;
   return CLAMP (250 + bonus - gaps * 4, 60, 450);
 }
+
+/* An address to open directly: with a scheme, "www.…" or a bare domain with
+ * a common TLD, optionally followed by a port and a path. */
+gboolean
+nut_is_url (const char *q)
+{
+  static const char *schemes[] = { "http://", "https://", "file://", "ftp://" };
+  static const char *tlds[] = { "com", "org", "net", "jp", "io", "dev", "app", "co", "info", "edu", "gov", NULL };
+
+  if (strchr (q, ' '))
+    return FALSE;
+  for (guint i = 0; i < G_N_ELEMENTS (schemes); i++)
+    if (g_ascii_strncasecmp (q, schemes[i], strlen (schemes[i])) == 0)
+      return q[strlen (schemes[i])] != '\0';
+
+  size_t hl = strcspn (q, "/:?#");
+  if (q[hl] == ':')
+    {
+      const char *port = q + hl + 1;
+      size_t digits = strspn (port, "0123456789");
+      if (!digits || !(port[digits] == '\0' || strchr ("/?#", port[digits])))
+        return FALSE;
+    }
+  char *host = g_ascii_strdown (q, hl);
+  const char *dot = strrchr (host, '.');
+  gboolean ok = dot && dot != host && !strchr (host, '@') &&
+                ((g_str_has_prefix (host, "www.") && dot > host + 4 && dot[1]) ||
+                 g_strv_contains (tlds, dot + 1));
+  g_free (host);
+  return ok;
+}

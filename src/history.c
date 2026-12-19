@@ -2,6 +2,7 @@
  * Copyright (C) 2026 udoxn */
 /* Launch frequency history, used to boost ranking. */
 #include "nut.h"
+#include <string.h>
 
 static GHashTable *hist;
 static char *hist_path;
@@ -23,7 +24,7 @@ nut_history_load (void)
         {
           int c = g_key_file_get_integer (kf, "usage", keys[i], NULL);
           if (c > 0)
-            g_hash_table_replace (hist, g_strdup (keys[i]), GINT_TO_POINTER (c));
+            g_hash_table_replace (hist, g_strdup (keys[i]), GINT_TO_POINTER (MIN (c, 1000)));
         }
       g_strfreev (keys);
     }
@@ -44,7 +45,7 @@ cmp_count_desc (gconstpointer a, gconstpointer b)
 {
   int x = GPOINTER_TO_INT (g_hash_table_lookup (hist, *(char **) a));
   int y = GPOINTER_TO_INT (g_hash_table_lookup (hist, *(char **) b));
-  return y - x;
+  return x != y ? y - x : strcmp (*(char **) a, *(char **) b); /* keep ties in a fixed order */
 }
 
 /* Keys starting with `prefix`, most used first (strings owned by the array). */

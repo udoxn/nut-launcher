@@ -88,11 +88,12 @@ Kept in memory only (up to 200 entries, never written to disk). Text copied by p
 
 ```sh
 make check                    # unit tests, built with AddressSanitizer/UBSan
+make check-ui                 # popup, clipboard and windows on a virtual display
 make fuzz                     # fuzz the text parsers for 60 s
 make fuzz FUZZ_SECONDS=600
 ```
 
-`tests/test-core.c` covers the calculator, timer parsing, text folding/matching, emoji ranking and shell commands (failures, daemons, terminal wrapper) (emoji tests are skipped without `ibus-data`). `tests/fuzz-parsers.c` feeds random input to everything typed text passes through; with `clang` installed it is a libFuzzer target, otherwise a small built-in driver is used. A crashing input is saved as `build/fuzz-crash-*` and can be replayed with `build/fuzz-parsers <file>`.
+`tests/test-core.c` covers the calculator, timer parsing, text folding/matching, emoji ranking, file/application search, usage history, timers and shell commands (failures, daemons, terminal wrapper) (emoji tests are skipped without `ibus-data`). `tests/test-ui.c` drives the real popup on a virtual X server with and without compositing; it needs `xvfb`, `xfwm4` and `dbus-daemon` and never touches your own display, clipboard or settings. `tests/fuzz-parsers.c` feeds random input to everything typed text passes through; with `clang` installed it is a libFuzzer target, otherwise a small built-in driver is used. A crashing input is saved as `build/fuzz-crash-*` and can be replayed with `build/fuzz-parsers <file>`.
 
 ## Translations
 

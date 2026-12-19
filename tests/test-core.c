@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <signal.h>
+#include <sys/prctl.h>
 #include <glib/gstdio.h>
 
 /* ------------------------------------------------------------------ calc */
@@ -364,6 +366,7 @@ test_emoji_japanese (void)
         g_error ("emoji \"%s\": want %s, got %s", cases[i].q, cases[i].want, got);
       g_free (got);
     }
+  g_setenv ("LANGUAGE", "en", TRUE);
   nut_emoji_shutdown ();
 }
 
@@ -532,57 +535,111 @@ on_notify_call (GDBusConnection *c, const char *sender, const char *path, const 
   g_dbus_method_invocation_return_value (inv, g_variant_new ("(u)", 1));
 }
 
+typedef struct {
+  GPid pid;
+  GDBusConnection *c;
+  GDBusNodeInfo *info;
+  guint reg;
+} FakeDaemon;
+
 static void
-test_cmd_notification (void)
+die_with_parent (gpointer u)
 {
-  char *daemon = g_find_program_in_path ("dbus-daemon");
-  if (!daemon)
+  prctl (PR_SET_PDEATHSIG, SIGTERM);
+}
+
+static gboolean
+daemon_start (FakeDaemon *d)
+{
+  char *exe = g_find_program_in_path ("dbus-daemon");
+  if (!exe)
     {
       g_test_skip ("dbus-daemon is not installed");
-      return;
+      return FALSE;
     }
-  g_free (daemon);
-  GTestDBus *tb = g_test_dbus_new (G_TEST_DBUS_NONE);
-  g_test_dbus_up (tb);
+  /* Not GTestDBus: it forks a helper without exec, which LSan then reports on.
+   * No service directories, so nothing real can be activated. */
+  char *conf = g_build_filename (g_get_user_data_dir (), "bus.conf", NULL);
+  char *xml = g_strdup_printf ("<busconfig><type>session</type><listen>unix:tmpdir=%s</listen>"
+                               "<policy context='default'><allow send_destination='*'/><allow own='*'/><allow eavesdrop='true'/></policy>"
+                               "</busconfig>", g_get_user_data_dir ());
+  g_assert_true (g_file_set_contents (conf, xml, -1, NULL));
+  char *conf_arg = g_strconcat ("--config-file=", conf, NULL);
+  const char *argv[] = { exe, conf_arg, "--nofork", "--print-address", NULL };
+  int fd;
+  char addr[512];
+  gsize n = 0;
+  g_assert_true (g_spawn_async_with_pipes (NULL, (char **) argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD, die_with_parent, NULL,
+                                           &d->pid, NULL, &fd, NULL, NULL));
+  while (n < sizeof addr - 1 && read (fd, addr + n, 1) == 1 && addr[n] != '\n')
+    n++;
+  addr[n] = '\0';
+  close (fd);
+  g_assert_cmpuint (n, >, 0);
+  g_setenv ("DBUS_SESSION_BUS_ADDRESS", addr, TRUE);
+  g_free (exe); g_free (conf); g_free (xml); g_free (conf_arg);
   /* a connection of its own: the code under test must not rely on ours */
-  GDBusConnection *c = g_dbus_connection_new_for_address_sync (
-    g_test_dbus_get_bus_address (tb),
-    G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION, NULL, NULL, NULL);
-  g_assert_nonnull (c);
-  GDBusNodeInfo *info = g_dbus_node_info_new_for_xml (
+  GError *err = NULL;
+  d->c = g_dbus_connection_new_for_address_sync (
+    addr,
+    G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION, NULL, NULL, &err);
+  g_assert_no_error (err);
+  d->info = g_dbus_node_info_new_for_xml (
     "<node><interface name='org.freedesktop.Notifications'><method name='Notify'>"
     "<arg type='s' direction='in'/><arg type='u' direction='in'/><arg type='s' direction='in'/>"
     "<arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='as' direction='in'/>"
     "<arg type='a{sv}' direction='in'/><arg type='i' direction='in'/><arg type='u' direction='out'/>"
     "</method></interface></node>", NULL);
   static const GDBusInterfaceVTable vt = { .method_call = on_notify_call };
-  guint reg = g_dbus_connection_register_object (c, "/org/freedesktop/Notifications", info->interfaces[0],
-                                                 &vt, NULL, NULL, NULL);
-  GVariant *v = g_dbus_connection_call_sync (c, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+  d->reg = g_dbus_connection_register_object (d->c, "/org/freedesktop/Notifications", d->info->interfaces[0],
+                                              &vt, NULL, NULL, NULL);
+  GVariant *v = g_dbus_connection_call_sync (d->c, "org.freedesktop.DBus", "/org/freedesktop/DBus",
                                              "org.freedesktop.DBus", "RequestName",
                                              g_variant_new ("(su)", "org.freedesktop.Notifications", 0),
                                              NULL, 0, -1, NULL, NULL);
   g_assert_nonnull (v);
   g_variant_unref (v);
+  return TRUE;
+}
 
-  const char *cmd = "echo '<b> & co' >&2; exit 4";
-  nut_cmd_set_failed_cb (NULL);
-  nut_cmd_run (cmd, NUT_CMD_NOTIFY);
+static void
+daemon_wait (void)
+{
   for (int i = 0; i < 500 && !note_body; i++)
     spin (10);
   g_assert_nonnull (note_summary);
+  spin (50); /* let the reply arrive */
+}
+
+static void
+daemon_stop (FakeDaemon *d)
+{
+  g_clear_pointer (&note_summary, g_free);
+  g_clear_pointer (&note_body, g_free);
+  g_dbus_connection_unregister_object (d->c, d->reg);
+  g_dbus_node_info_unref (d->info);
+  g_dbus_connection_close_sync (d->c, NULL, NULL);
+  g_object_unref (d->c);
+  kill (d->pid, SIGTERM);
+  waitpid (d->pid, NULL, 0);
+  g_spawn_close_pid (d->pid);
+  spin (50); /* let our side notice the closed connection */
+  g_setenv ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent", TRUE);
+}
+
+static void
+test_cmd_notification (void)
+{
+  FakeDaemon d;
+  if (!daemon_start (&d))
+    return;
+  const char *cmd = "echo '<b> & co' >&2; exit 4";
+  nut_cmd_set_failed_cb (NULL);
+  nut_cmd_run (cmd, NUT_CMD_NOTIFY);
+  daemon_wait ();
   g_assert_nonnull (strstr (note_summary, cmd));
   g_assert_cmpstr (note_body, ==, "Exit code 4\n&lt;b&gt; &amp; co");
-  spin (50); /* let the reply arrive */
-
-  g_free (note_summary);
-  g_free (note_body);
-  g_dbus_connection_unregister_object (c, reg);
-  g_dbus_node_info_unref (info);
-  g_dbus_connection_close_sync (c, NULL, NULL);
-  g_object_unref (c);
-  g_test_dbus_down (tb);
-  g_object_unref (tb);
+  daemon_stop (&d);
 }
 
 /* A fake exo-open runs the wrapper; $SHELL must be reached every time. */
@@ -622,14 +679,441 @@ test_cmd_terminal (void)
   g_free (exo); g_free (shell); g_free (out);
 }
 
+/* ------------------------------------------------------------------- url */
+
+static void
+test_url (void)
+{
+  const char *yes[] = {
+    "example.com", "example.co.jp/path", "example.com/index.html", "example.com:8080/a",
+    "Example.COM", "www.example.xyz", "https://localhost:3000", "HTTP://example.com",
+    "file:///tmp", "example.com?q=a.b", "example.com#x",
+  };
+  const char *no[] = {
+    "", "example", ".com", "a.txt", "example.com foo", "user@example.com", "a/b.com",
+    "www.", "www.x", "https://", "12:30", "example.com:", "example.com:abc", "1.5",
+  };
+  for (guint i = 0; i < G_N_ELEMENTS (yes); i++)
+    if (!nut_is_url (yes[i]))
+      g_error ("\"%s\" should be a URL", yes[i]);
+  for (guint i = 0; i < G_N_ELEMENTS (no); i++)
+    if (nut_is_url (no[i]))
+      g_error ("\"%s\" should not be a URL", no[i]);
+}
+
+/* ----------------------------------------------------------------- files */
+
+static void
+touch (const char *rel)
+{
+  char *p = g_build_filename (g_get_home_dir (), rel, NULL), *d = g_path_get_dirname (p);
+  g_assert_cmpint (g_mkdir_with_parents (d, 0755), ==, 0);
+  g_assert_true (g_file_set_contents (p, "", 0, NULL));
+  g_free (d);
+  g_free (p);
+}
+
+static NutResult *
+find_title (GPtrArray *res, const char *title)
+{
+  for (guint i = 0; i < res->len; i++)
+    if (g_strcmp0 (((NutResult *) res->pdata[i])->title, title) == 0)
+      return res->pdata[i];
+  return NULL;
+}
+
+#define BAD_NAME "sjis\x83\x65\x83\x58.txt" /* Shift-JIS name from an old zip */
+
+static void
+test_files_index (void)
+{
+  touch ("Documents/報告書 2026.txt");
+  touch ("Documents/deep/レポート.pdf");
+  touch ("proj/node_modules/hiddenmod.js");
+  touch (".config/hiddenconf.txt");
+  touch ("Documents/" BAD_NAME);
+  char *link = g_build_filename (g_get_home_dir (), "Documents/loop", NULL);
+  g_assert_cmpint (symlink (g_get_home_dir (), link), ==, 0);
+  g_free (link);
+
+  nut_files_set_enabled (TRUE);
+  nut_files_refresh (TRUE);
+  for (int i = 0; i < 500 && !nut_files_ready (); i++)
+    spin (10);
+  g_assert_true (nut_files_ready ());
+
+  GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+  nut_files_search ("報告", res, 6);
+  g_assert_cmpuint (res->len, ==, 1); /* once: the symlink loop is not followed */
+  NutResult *r = res->pdata[0];
+  g_assert_cmpstr (r->subtitle, ==, "~/Documents");
+  g_assert_true (g_file_test (r->data, G_FILE_TEST_EXISTS));
+  g_ptr_array_set_size (res, 0);
+
+  nut_files_search ("れぽ", res, 6); /* kana-insensitive */
+  g_assert_cmpuint (res->len, ==, 1);
+  g_ptr_array_set_size (res, 0);
+  nut_files_search ("hidden", res, 6);
+  nut_files_search ("x", res, 6); /* too short */
+  g_assert_cmpuint (res->len, ==, 0);
+
+  /* broken name: shown repaired, opened by its real path */
+  nut_files_search ("sjis", res, 6);
+  g_assert_cmpuint (res->len, ==, 1);
+  r = res->pdata[0];
+  g_assert_true (g_utf8_validate (r->title, -1, NULL));
+  g_assert_true (g_file_test (r->data, G_FILE_TEST_EXISTS));
+  g_ptr_array_set_size (res, 0);
+
+  /* only the best `max` are returned */
+  for (int i = 0; i < 20; i++)
+    {
+      char n[64];
+      g_snprintf (n, sizeof n, "many/%s%d.txt", i == 13 ? "bulk" : "some-bulk", i);
+      touch (n);
+    }
+  nut_files_refresh (TRUE);
+  for (int i = 0; i < 300 && !res->len; i++)
+    {
+      spin (10);
+      nut_files_search ("bulk", res, 6);
+    }
+  g_assert_cmpuint (res->len, ==, 6);
+  g_assert_nonnull (find_title (res, "bulk13.txt"));
+
+  /* turned off while building: nothing is kept, and it can be turned on again */
+  nut_files_refresh (TRUE);
+  nut_files_set_enabled (FALSE);
+  spin (200);
+  g_assert_false (nut_files_ready ());
+  nut_files_set_enabled (TRUE);
+  nut_files_refresh (FALSE);
+  for (int i = 0; i < 500 && !nut_files_ready (); i++)
+    spin (10);
+  g_assert_true (nut_files_ready ());
+  nut_files_shutdown ();
+  g_assert_false (nut_files_ready ());
+  nut_files_set_enabled (TRUE);
+  g_ptr_array_unref (res);
+}
+
+static void
+test_files_path (void)
+{
+  touch ("pt/alpha.txt");
+  touch ("pt/Alphabet/x");
+  touch ("pt/.dotfile");
+  touch ("pt/" BAD_NAME);
+  GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+  nut_files_path_search ("~/pt/al", res, 9);
+  g_assert_cmpuint (res->len, ==, 2);
+  g_assert_cmpint (find_title (res, "Alphabet")->kind, ==, NUT_KIND_DIR);
+  g_assert_cmpstr (((NutResult *) res->pdata[0])->subtitle, ==, "~/pt");
+  g_ptr_array_set_size (res, 0);
+
+  nut_files_path_search ("~/pt/", res, 9);
+  g_assert_cmpuint (res->len, ==, 3); /* no dot file */
+  for (guint i = 0; i < res->len; i++)
+    g_assert_true (g_utf8_validate (((NutResult *) res->pdata[i])->title, -1, NULL));
+  g_ptr_array_set_size (res, 0);
+  nut_files_path_search ("~/pt/.d", res, 9);
+  g_assert_cmpuint (res->len, ==, 1);
+  g_ptr_array_set_size (res, 0);
+
+  nut_files_path_search ("~/pt/alpha.txt", res, 9); /* exact match, listed once */
+  g_assert_cmpstr (((NutResult *) res->pdata[0])->title, ==, "alpha.txt");
+  g_assert_cmpuint (res->len, ==, 1);
+  g_ptr_array_set_size (res, 0);
+
+  const char *odd[] = { "~", "/", "//", "~/", "/nonexistent/", "/nonexistent/x", "/..", "~x", "/proc/self/fd/" };
+  for (guint i = 0; i < G_N_ELEMENTS (odd); i++)
+    {
+      nut_files_path_search (odd[i], res, 9);
+      g_assert_cmpuint (res->len, <=, 9);
+      g_ptr_array_set_size (res, 0);
+    }
+  nut_files_path_search ("/usr", res, 1);
+  g_assert_cmpuint (res->len, ==, 1);
+  g_ptr_array_unref (res);
+}
+
+/* --------------------------------------------------------------- history */
+
+static void
+test_history (void)
+{
+  if (g_test_subprocess ())
+    {
+      /* a fresh process reads what the parent saved */
+      g_assert_cmpint (nut_history_boost ("hist:a b.desktop"), ==, 60);
+      g_assert_cmpint (nut_history_boost ("hist:🔥"), ==, 20);
+      g_assert_cmpint (nut_history_boost ("hist:none"), ==, 0);
+      g_assert_cmpint (nut_history_boost (NULL), ==, 0);
+      return;
+    }
+  for (int i = 0; i < 3; i++)
+    nut_history_bump ("hist:a b.desktop");
+  nut_history_bump ("hist:🔥");
+  nut_history_bump ("hist:z");
+  nut_history_bump ("hist:b");
+  GPtrArray *top = nut_history_top ("hist:", 3);
+  g_assert_cmpuint (top->len, ==, 3);
+  g_assert_cmpstr (top->pdata[0], ==, "hist:a b.desktop");
+  g_assert_cmpstr (top->pdata[1], ==, "hist:b"); /* ties: fixed order */
+  g_assert_cmpstr (top->pdata[2], ==, "hist:z");
+  g_ptr_array_unref (top);
+  /* lots of use does not outweigh everything else */
+  for (int i = 0; i < 30; i++)
+    nut_history_bump ("hist:often");
+  g_assert_cmpint (nut_history_boost ("hist:often"), ==, 300);
+}
+
+static void
+test_history_reload (void)
+{
+  if (g_test_subprocess ())
+    {
+      nut_history_load ();
+      test_history ();
+      return;
+    }
+  g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+  g_test_trap_assert_passed ();
+}
+
+static void
+test_history_damaged (void)
+{
+  char *p = g_build_filename (g_get_user_data_dir (), "nut-launcher", "usage.ini", NULL);
+  if (g_test_subprocess ())
+    {
+      g_assert_true (g_file_set_contents (p, "[usage]\nbig=2147483647\nneg=-5\ntext=abc\n", -1, NULL));
+      nut_history_load ();
+      g_assert_cmpint (nut_history_boost ("big"), ==, 300);
+      g_assert_cmpint (nut_history_boost ("neg"), ==, 0);
+      g_assert_cmpint (nut_history_boost ("text"), ==, 0);
+      g_free (p);
+      return;
+    }
+  g_free (p);
+  g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+  g_test_trap_assert_passed ();
+}
+
+/* ------------------------------------------------------------------ apps */
+
+static void
+write_app (const char *id, const char *body)
+{
+  char *dir = g_build_filename (g_get_user_data_dir (), "applications", NULL);
+  char *p = g_build_filename (dir, id, NULL);
+  char *s = g_strconcat ("[Desktop Entry]\nType=Application\n", body, NULL);
+  g_mkdir_with_parents (dir, 0755);
+  g_assert_true (g_file_set_contents (p, s, -1, NULL));
+  g_free (s);
+  g_free (p);
+  g_free (dir);
+}
+
+static GPtrArray *
+app_search (const char *q)
+{
+  GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+  char *f = nut_fold (q);
+  nut_apps_search (f, res);
+  g_free (f);
+  return res;
+}
+
+static void
+assert_app (const char *q, const char *title)
+{
+  GPtrArray *res = app_search (q);
+  if (title ? !find_title (res, title) : res->len > 0)
+    g_error ("app \"%s\": want %s, got %u results", q, title ? title : "nothing", res->len);
+  g_ptr_array_unref (res);
+}
+
+static void
+test_apps (void)
+{
+  write_app ("org.test.Term.desktop", "Name=Terminal\nName[ja]=端末\nGenericName=Console\nKeywords=shell;prompt;\n"
+                                      "Exec=/bin/true\nStartupWMClass=TermClass\nIcon=term-icon\n");
+  write_app ("hidden.desktop", "Name=Invisible\nNoDisplay=true\nExec=/bin/true\n");
+  write_app ("plain.desktop", "Name=Painter\nExec=/bin/echo %U\n"); /* no icon, no comment */
+  nut_apps_invalidate ();
+
+  assert_app ("term", "Terminal");
+  assert_app ("ｔｅｒｍ", "Terminal");
+  assert_app ("prompt", "Terminal");
+  assert_app ("console", "Terminal");
+  assert_app ("echo", "Painter"); /* by executable */
+  assert_app ("ptr", "Painter");  /* fuzzy */
+  assert_app ("invisible", NULL);
+
+  g_assert_nonnull (nut_apps_icon_for_class ("termclass", ""));
+  g_assert_nonnull (nut_apps_icon_for_class ("term", ""));
+  g_assert_null (nut_apps_icon_for_class ("unknown", ""));
+  g_assert_null (nut_apps_icon_for_class (NULL, NULL));
+
+  /* a newly installed application is noticed */
+  write_app ("later.desktop", "Name=Newcomer\nExec=/bin/true\n");
+  GPtrArray *res = NULL;
+  for (int i = 0; i < 100; i++)
+    {
+      spin (50);
+      res = app_search ("newcomer");
+      if (res->len)
+        break;
+      g_clear_pointer (&res, g_ptr_array_unref);
+    }
+  g_assert_nonnull (res);
+  g_ptr_array_unref (res);
+
+  /* after a language change: the new name, and the English one still works */
+  nut_i18n_set_language ("ja");
+  nut_apps_invalidate ();
+  assert_app ("端末", "端末");
+  assert_app ("terminal", "端末");
+  nut_i18n_set_language ("");
+  nut_apps_shutdown ();
+}
+
+/* ------------------------------------------------------------------ i18n */
+
+static void
+test_i18n_environ (void)
+{
+  char *before = g_strdup (g_getenv ("LANGUAGE"));
+  nut_i18n_set_language ("ja");
+  g_assert_cmpstr (g_getenv ("LANGUAGE"), ==, "ja");
+  char **env = nut_i18n_child_environ ();
+  g_assert_cmpstr (g_environ_getenv (env, "LANGUAGE"), ==, before);
+  g_strfreev (env);
+  nut_i18n_set_language ("en");
+  nut_i18n_set_language ("");
+  g_assert_cmpstr (g_getenv ("LANGUAGE"), ==, before);
+  g_free (before);
+
+  GPtrArray *l = nut_i18n_languages ();
+  g_assert_cmpstr (l->pdata[0], ==, "");
+  g_assert_cmpstr (l->pdata[1], ==, "en");
+  for (guint i = 2; i < l->len; i++)
+    g_assert_cmpstr (nut_i18n_language_name (l->pdata[i]), !=, "");
+  g_ptr_array_unref (l);
+}
+
+/* -------------------------------------------------------- running timers */
+
+static int timer_changes;
+
+static void
+on_timer_changed (gpointer d)
+{
+  timer_changes++;
+}
+
+static void
+test_timer_run (void)
+{
+  FakeDaemon d;
+  if (!daemon_start (&d))
+    return;
+  char *store = g_build_filename (g_get_user_data_dir (), "nut-launcher", "timers.ini", NULL);
+
+  /* sorted by end time, saved, restored after a restart */
+  nut_timer_init (on_timer_changed, NULL);
+  g_assert_null (nut_timer_status ());
+  g_assert_true (nut_timer_activate ("new:2h later"));
+  g_assert_true (nut_timer_activate ("new:10m [odd]=\\n 日本"));
+  g_assert_false (nut_timer_activate ("new:junk"));
+  g_assert_false (nut_timer_activate (NULL));
+  g_assert_cmpint (timer_changes, ==, 2);
+  nut_timer_shutdown ();
+  g_assert_cmpuint (nut_timer_count (), ==, 0);
+  nut_timer_init (on_timer_changed, NULL);
+  g_assert_cmpuint (nut_timer_count (), ==, 2);
+  char *s = nut_timer_status ();
+  g_assert_true (g_str_equal (s, "10:00") || g_str_equal (s, "9:59"));
+  g_free (s);
+  s = nut_timer_tooltip ();
+  g_assert_nonnull (strstr (s, "[odd]=\\n 日本"));
+  g_free (s);
+
+  /* cancelling through the result rows; the file goes with the last timer */
+  for (int left = 2; left > 0; left--)
+    {
+      GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+      nut_timer_search ("", res);
+      g_assert_cmpuint (res->len, ==, 1 + left);
+      g_assert_true (nut_timer_activate (((NutResult *) res->pdata[1])->data));
+      g_ptr_array_unref (res);
+      g_assert_cmpuint (nut_timer_count (), ==, left - 1);
+    }
+  g_assert_false (g_file_test (store, G_FILE_TEST_EXISTS));
+
+  /* expiry notifies; "snooze" starts a new 5 minute timer */
+  g_assert_true (nut_timer_activate ("new:1s tea"));
+  daemon_wait ();
+  g_assert_nonnull (strstr (note_summary, "tea"));
+  g_assert_cmpuint (nut_timer_count (), ==, 0);
+  g_dbus_connection_emit_signal (d.c, NULL, "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+                                 "ActionInvoked", g_variant_new ("(us)", 99, "snooze"), NULL);
+  spin (100);
+  g_assert_cmpuint (nut_timer_count (), ==, 0); /* someone else's */
+  g_dbus_connection_emit_signal (d.c, NULL, "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+                                 "ActionInvoked", g_variant_new ("(us)", 1, "snooze"), NULL);
+  for (int i = 0; i < 100 && !nut_timer_count (); i++)
+    spin (10);
+  g_assert_cmpuint (nut_timer_count (), ==, 1);
+  nut_timer_shutdown ();
+
+  /* expired while the panel was away: reported once. Damaged: ignored. */
+  g_clear_pointer (&note_summary, g_free);
+  g_clear_pointer (&note_body, g_free);
+  g_assert_true (g_file_set_contents (store, "[timer1]\nend=1000000\ntotal=60000000\nlabel=old\n"
+                                             "[timer2]\nlabel=no times\n[timer3]\nend=x\ntotal=-1\n", -1, NULL));
+  nut_timer_init (NULL, NULL);
+  daemon_wait ();
+  g_assert_nonnull (strstr (note_summary, "old"));
+  g_assert_cmpuint (nut_timer_count (), ==, 0);
+  g_assert_false (g_file_test (store, G_FILE_TEST_EXISTS));
+  g_assert_true (g_file_set_contents (store, "not a key file", -1, NULL));
+  nut_timer_shutdown ();
+  nut_timer_init (NULL, NULL);
+  g_assert_cmpuint (nut_timer_count (), ==, 0);
+  nut_timer_shutdown ();
+  g_free (store);
+  daemon_stop (&d);
+}
+
 int
 main (int argc, char **argv)
 {
-  /* never touch the real usage history */
-  char *tmp = g_dir_make_tmp ("nut-test-XXXXXX", NULL);
-  g_setenv ("XDG_DATA_HOME", tmp, TRUE);
-  g_setenv ("XDG_CACHE_HOME", tmp, TRUE);
-  g_setenv ("LANGUAGE", "en", TRUE);
+  /* Never touch the user's data, session bus or speakers. Subprocesses share
+   * the directory of their parent. */
+  char *tmp = g_strdup (g_getenv ("NUT_TEST_DIR"));
+  gboolean owner = !tmp;
+  if (owner)
+    {
+      tmp = g_dir_make_tmp ("nut-test-XXXXXX", NULL);
+      char *bin = g_build_filename (tmp, "bin", NULL), *paplay = g_build_filename (bin, "paplay", NULL);
+      char *path = g_strconcat (bin, ":", g_getenv ("PATH"), NULL);
+      char *home = g_build_filename (tmp, "home", NULL);
+      g_mkdir_with_parents (bin, 0755);
+      g_mkdir_with_parents (home, 0755);
+      g_file_set_contents (paplay, "#!/bin/sh\n", -1, NULL);
+      g_chmod (paplay, 0755);
+      g_setenv ("NUT_TEST_DIR", tmp, TRUE);
+      g_setenv ("PATH", path, TRUE);
+      g_setenv ("HOME", home, TRUE);
+      g_setenv ("XDG_DATA_HOME", tmp, TRUE);
+      g_setenv ("XDG_CACHE_HOME", tmp, TRUE);
+      g_setenv ("XDG_DATA_DIRS", home, TRUE);
+      g_setenv ("LANGUAGE", "en", TRUE);
+      g_setenv ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent", TRUE);
+      g_free (bin); g_free (paplay); g_free (path); g_free (home);
+    }
 
   g_test_init (&argc, &argv, NULL);
   g_test_add_func ("/calc/basic", test_calc_basic);
@@ -653,15 +1137,24 @@ main (int argc, char **argv)
   g_test_add_func ("/cmd/output", test_cmd_output);
   g_test_add_func ("/cmd/daemon", test_cmd_daemon);
   g_test_add_func ("/cmd/no-leaks", test_cmd_no_leaks);
-  g_test_add_func ("/cmd/notification", test_cmd_notification);
   g_test_add_func ("/cmd/terminal", test_cmd_terminal);
+  g_test_add_func ("/url", test_url);
+  g_test_add_func ("/files/index", test_files_index);
+  g_test_add_func ("/files/path", test_files_path);
+  g_test_add_func ("/history/bump", test_history);
+  g_test_add_func ("/history/reload", test_history_reload);
+  g_test_add_func ("/history/damaged", test_history_damaged);
+  g_test_add_func ("/apps", test_apps);
+  g_test_add_func ("/i18n/environ", test_i18n_environ);
+  g_test_add_func ("/notify/cmd", test_cmd_notification);
+  g_test_add_func ("/notify/timer", test_timer_run);
   int rc = g_test_run ();
   g_free (cmd_reason);
   g_free (cmd_err);
 
   /* remove the scratch history */
   char *cmd = g_strdup_printf ("rm -rf '%s'", tmp);
-  if (g_str_has_prefix (tmp, g_get_tmp_dir ()) && system (cmd) != 0)
+  if (owner && g_str_has_prefix (tmp, g_get_tmp_dir ()) && system (cmd) != 0)
     rc = 1;
   g_free (cmd);
   g_free (tmp);

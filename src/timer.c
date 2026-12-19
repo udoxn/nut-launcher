@@ -273,7 +273,9 @@ nut_timer_init (NutTimerChanged cb, gpointer data)
           t->end = g_key_file_get_int64 (kf, *g, "end", NULL);
           t->total = g_key_file_get_int64 (kf, *g, "total", NULL);
           t->label = g_key_file_get_string (kf, *g, "label", NULL);
-          if (t->end <= now)
+          if (t->end <= 0 || t->total <= 0)
+            timer_free (t); /* damaged entry */
+          else if (t->end <= now)
             {
               fire (t, TRUE);
               timer_free (t);
@@ -401,7 +403,12 @@ nut_timer_parse (const char *arg, gint64 *end, gint64 *total, char **label)
                                              g_date_time_get_day_of_month (nowdt), hh, mm, 0);
       gint64 t = g_date_time_to_unix (at) * G_USEC_PER_SEC;
       if (t <= now)
-        t += (gint64) 24 * 3600 * G_USEC_PER_SEC; /* tomorrow */
+        {
+          /* tomorrow, at the same clock time even across a DST change */
+          GDateTime *next = g_date_time_add_days (at, 1);
+          t = g_date_time_to_unix (next) * G_USEC_PER_SEC;
+          g_date_time_unref (next);
+        }
       g_date_time_unref (at);
       g_date_time_unref (nowdt);
       dur = t - now;
