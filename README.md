@@ -38,7 +38,7 @@ Type `?` in the launcher to see every command. Pressing Enter on a help row puts
 
 | Input | Action |
 |---|---|
-| any text | Applications, open windows, files in your home folder, system actions (lock, suspend, log out) |
+| any text | Applications, open windows, files in your home folder, system actions (lock screen; log out, restart, shut down or suspend through the session's dialog) |
 | `1+2*3`, `sqrt(2)`, `=pi` | Calculator. Enter copies the result |
 | `example.com` | Open the URL |
 | `>command` | Run a shell command in the background; a notification appears if it fails (Shift+Enter runs it in a terminal) |
@@ -58,7 +58,7 @@ Open windows appear in normal results (matched by title and WM_CLASS). Enter bri
 
 ### Timers
 
-Each running timer gets a small window at the top right of the screen, stacked downwards, showing the time left with buttons to pause/resume and delete it. The windows never take the keyboard focus and follow the launcher theme. When a timer ends you get a desktop notification with a "Snooze 5 min" button, and a sound. End times are wall-clock based, so timers stay correct across suspend, and they are saved to `~/.local/share/nut-launcher/timers.ini` so they survive panel restarts, paused ones included.
+Each running timer gets a small window at the top right of the screen, stacked downwards, showing the time left with buttons to pause/resume and delete it. The windows never take the keyboard focus and follow the launcher theme. When a timer ends you get a desktop notification and a sound. End times are wall-clock based, so timers stay correct across suspend, and they are saved to `~/.local/share/nut-launcher/timers.ini` so they survive panel restarts, paused ones included.
 
 ### Emoji
 

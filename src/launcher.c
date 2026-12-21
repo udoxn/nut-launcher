@@ -123,9 +123,10 @@ typedef struct {
 
 static const SysAction sys_actions[] = {
   { N_("Lock Screen"), "lock screen ろっく ろっくすくりーん", "system-lock-screen", "xflock4" },
-  { N_("Suspend"), "suspend sleep すりーぷ さすぺんど", "system-suspend", "xfce4-session-logout --suspend" },
-  { N_("Log Out / Restart / Shut Down…"),
-    "logout log out reboot restart shutdown power off poweroff ろぐあうと さいきどう しゃっとだうん 再起動 電源",
+  /* the session's own dialog offers suspend too, next to log out, restart… */
+  { N_("Log Out / Restart / Shut Down / Suspend…"),
+    "logout log out reboot restart shutdown power off poweroff suspend sleep hibernate "
+    "ろぐあうと さいきどう しゃっとだうん 再起動 電源 すりーぷ さすぺんど",
     "system-shutdown", "xfce4-session-logout" },
 };
 

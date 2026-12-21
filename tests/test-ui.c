@@ -212,6 +212,26 @@ test_composing (void)
   g_assert_false (gtk_widget_get_visible (win));
 }
 
+/* Suspend lives in the session's log-out dialog: one row for all of it. */
+static void
+test_system_actions (void)
+{
+  const char *queries[] = { "suspend", "sleep", "さすぺんど", "サスペンド", "shutdown", "logout", "再起動" };
+  open_popup ();
+  for (guint i = 0; i < G_N_ELEMENTS (queries); i++)
+    {
+      nut_launcher_set_text (l, queries[i]);
+      int found = 0;
+      for (int r = 0; r < n_rows (); r++)
+        found += row_has (r, "Log Out / Restart / Shut Down / Suspend");
+      if (found != 1)
+        g_error ("\"%s\": %d log-out rows", queries[i], found);
+    }
+  nut_launcher_set_text (l, "lock");
+  g_assert_true (row_has (0, "Lock Screen"));
+  nut_launcher_hide (l);
+}
+
 static void
 test_copy_results (void)
 {
@@ -800,6 +820,7 @@ main (int argc, char **argv)
   g_test_add_func ("/ui/focus-out", test_focus_out);
   g_test_add_func ("/ui/keys", test_keys);
   g_test_add_func ("/ui/composing", test_composing);
+  g_test_add_func ("/ui/system-actions", test_system_actions);
   g_test_add_func ("/ui/copy-results", test_copy_results);
   g_test_add_func ("/ui/path-completion", test_path_completion);
   g_test_add_func ("/ui/broken-names", test_broken_names);
