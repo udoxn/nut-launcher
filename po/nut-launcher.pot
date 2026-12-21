@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nut-launcher\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 11:55+0900\n"
+"POT-Creation-Date: 2026-12-21 16:53+0900\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -52,17 +52,17 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. TRANSLATORS: %s is the command line
-#: src/cmd.c:64
+#: src/cmd.c:79
 #, c-format
 msgid "Command failed: %s"
 msgstr ""
 
-#: src/cmd.c:178
+#: src/cmd.c:193
 #, c-format
 msgid "Killed by signal %d (%s)"
 msgstr ""
 
-#: src/cmd.c:179
+#: src/cmd.c:194
 #, c-format
 msgid "Exit code %d"
 msgstr ""
@@ -79,297 +79,301 @@ msgstr ""
 msgid "Frequently used emoji will be listed here"
 msgstr ""
 
-#: src/launcher.c:57
+#: src/launcher.c:63
 msgid "Calculator"
 msgstr ""
 
-#: src/launcher.c:58
+#: src/launcher.c:64
 msgid "Application"
 msgstr ""
 
-#: src/launcher.c:59
+#: src/launcher.c:65
 msgid "System"
 msgstr ""
 
-#: src/launcher.c:60
+#: src/launcher.c:66
 msgid "URL"
 msgstr ""
 
-#: src/launcher.c:61
+#: src/launcher.c:67
 msgid "File"
 msgstr ""
 
-#: src/launcher.c:62
+#: src/launcher.c:68
 msgid "Folder"
 msgstr ""
 
-#: src/launcher.c:63
+#: src/launcher.c:69
 msgid "Command"
 msgstr ""
 
-#: src/launcher.c:64
+#: src/launcher.c:70
 msgid "Web"
 msgstr ""
 
-#: src/launcher.c:65
+#: src/launcher.c:71
 msgid "Window"
 msgstr ""
 
-#: src/launcher.c:66
+#: src/launcher.c:72
 msgid "Clipboard"
 msgstr ""
 
-#: src/launcher.c:67 src/timer.c:372
+#: src/launcher.c:73 src/timer.c:374
 msgid "Timer"
 msgstr ""
 
-#: src/launcher.c:68
+#: src/launcher.c:74
 msgid "Help"
 msgstr ""
 
-#: src/launcher.c:69
+#: src/launcher.c:75
 msgid "Emoji"
 msgstr ""
 
-#: src/launcher.c:115
+#: src/launcher.c:121
 msgid "Lock Screen"
 msgstr ""
 
-#: src/launcher.c:116
+#: src/launcher.c:122
 msgid "Suspend"
 msgstr ""
 
-#: src/launcher.c:117
+#: src/launcher.c:123
 msgid "Log Out / Restart / Shut Down…"
 msgstr ""
 
-#: src/launcher.c:172
+#: src/launcher.c:154
 #, c-format
 msgid "Search the web for “%s”"
 msgstr ""
 
-#: src/launcher.c:200
+#: src/launcher.c:182
 msgid "Enter: run / Shift+Enter: run in a terminal"
 msgstr ""
 
-#: src/launcher.c:261
+#: src/launcher.c:243
 msgid "Clipboard history is disabled (enable it in Properties)"
 msgstr ""
 
-#: src/launcher.c:262
+#: src/launcher.c:244
 msgid "No matching history"
 msgstr ""
 
-#: src/launcher.c:263
+#: src/launcher.c:245
 msgid "No history yet"
 msgstr ""
 
-#: src/launcher.c:275
+#: src/launcher.c:257
 msgid "search terms  Apps, windows, files, URLs"
 msgstr ""
 
-#: src/launcher.c:276
+#: src/launcher.c:258
 msgid "Just type. Enter on an open window switches to it"
 msgstr ""
 
-#: src/launcher.c:277
+#: src/launcher.c:259
 msgid "t 5m  Timer"
 msgstr ""
 
-#: src/launcher.c:278
+#: src/launcher.c:260
 msgid "t 1h30m meeting · t 15:30 · t 25 = 25 min · “t ” lists timers"
 msgstr ""
 
-#: src/launcher.c:280
+#: src/launcher.c:262
 msgid "e text  Emoji"
 msgstr ""
 
-#: src/launcher.c:281
+#: src/launcher.c:263
 msgid "Search emoji by name or keyword · Enter copies it"
 msgstr ""
 
-#: src/launcher.c:282
+#: src/launcher.c:264
 msgid "cb text  Clipboard history"
 msgstr ""
 
-#: src/launcher.c:283
+#: src/launcher.c:265
 msgid "Enter copies / Shift+Delete removes from history"
 msgstr ""
 
-#: src/launcher.c:284
+#: src/launcher.c:266
 msgid "1+2*3  Calculator"
 msgstr ""
 
-#: src/launcher.c:285
+#: src/launcher.c:267
 msgid "sqrt(2), 2^10, =pi (= forces it) · Enter copies the result"
 msgstr ""
 
-#: src/launcher.c:287
+#: src/launcher.c:269
 msgid ">command  Run a shell command"
 msgstr ""
 
-#: src/launcher.c:288
+#: src/launcher.c:270
 msgid "Enter runs / Shift+Enter runs in a terminal"
 msgstr ""
 
-#: src/launcher.c:289
+#: src/launcher.c:271
 msgid "~/ or /  Open a path"
 msgstr ""
 
-#: src/launcher.c:290
+#: src/launcher.c:272
 msgid "Tab completes / Ctrl+Enter opens the parent folder"
 msgstr ""
 
-#: src/launcher.c:291
+#: src/launcher.c:273
 msgid "?text  Web search"
 msgstr ""
 
-#: src/launcher.c:292
+#: src/launcher.c:274
 msgid "Engine is set in Properties · URLs like example.com open directly"
 msgstr ""
 
-#: src/launcher.c:294
+#: src/launcher.c:276
 msgid "Keys"
 msgstr ""
 
-#: src/launcher.c:295
+#: src/launcher.c:277
 msgid ""
 "↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"
 msgstr ""
 
-#: src/launcher.c:336
+#: src/launcher.c:318
 msgid "Enter: copy to clipboard"
 msgstr ""
 
-#: src/launcher.c:346
+#: src/launcher.c:328
 msgid "Open in browser"
 msgstr ""
 
-#: src/launcher.c:966
+#: src/launcher.c:992
 msgid "Search  ( ? for help )"
 msgstr ""
 
-#: src/plugin.c:106
+#: src/launcher.c:1153
+msgid "Properties"
+msgstr ""
+
+#: src/plugin.c:111
 #, c-format
 msgid "the command “%s”"
 msgstr ""
 
-#: src/plugin.c:112
+#: src/plugin.c:117
 #, c-format
 msgid "the window action “%s”"
 msgstr ""
 
-#: src/plugin.c:335
+#: src/plugin.c:348
 msgid "(none)"
 msgstr ""
 
-#: src/plugin.c:371
+#: src/plugin.c:384
 msgid "Shortcut removed"
 msgstr ""
 
 #. TRANSLATORS: "<Super>space is already assigned to the command “foo”"
-#: src/plugin.c:381
+#: src/plugin.c:394
 #, c-format
 msgid "%s is already assigned to %s"
 msgstr ""
 
-#: src/plugin.c:389
+#: src/plugin.c:402
 msgid "Shortcut set"
 msgstr ""
 
-#: src/plugin.c:392
+#: src/plugin.c:405
 msgid "Failed to set the shortcut"
 msgstr ""
 
-#: src/plugin.c:406
+#: src/plugin.c:419
 msgid "Could not grab the keyboard"
 msgstr ""
 
-#: src/plugin.c:410
+#: src/plugin.c:423
 msgid "Press a key… (Esc: cancel / BackSpace: clear)"
 msgstr ""
 
-#: src/plugin.c:523
+#: src/plugin.c:539
 msgid "Nut Launcher Properties"
 msgstr ""
 
-#: src/plugin.c:526
+#: src/plugin.c:542
 msgid "_Close"
 msgstr ""
 
-#: src/plugin.c:536
+#: src/plugin.c:553
 msgid "Shortcut:"
 msgstr ""
 
-#: src/plugin.c:538
+#: src/plugin.c:555
 msgid "Language:"
 msgstr ""
 
-#: src/plugin.c:547
+#: src/plugin.c:564
 msgid "Automatic (system language)"
 msgstr ""
 
-#: src/plugin.c:561
+#: src/plugin.c:578
 msgid "Cannot connect to xfconf"
 msgstr ""
 
-#: src/plugin.c:566
+#: src/plugin.c:583
 msgid "Web search URL:"
 msgstr ""
 
-#: src/plugin.c:570
+#: src/plugin.c:587
 #, no-c-format
 msgid "%s is replaced with the search terms"
 msgstr ""
 
-#: src/plugin.c:575
+#: src/plugin.c:592
 msgid "Panel icon color:"
 msgstr ""
 
-#: src/plugin.c:577
+#: src/plugin.c:594
 msgid "Automatic (panel text color)"
 msgstr ""
 
-#: src/plugin.c:578
+#: src/plugin.c:595
 msgid "White"
 msgstr ""
 
-#: src/plugin.c:579
+#: src/plugin.c:596
 msgid "Black"
 msgstr ""
 
-#: src/plugin.c:584
+#: src/plugin.c:601
 msgid "Background opacity:"
 msgstr ""
 
-#: src/plugin.c:590
+#: src/plugin.c:607
 #, no-c-format
 msgid ""
 "100% is fully opaque. Only has an effect while a compositor (e.g. picom) is "
 "running"
 msgstr ""
 
-#: src/plugin.c:594
+#: src/plugin.c:611
 msgid "Search files in the home folder"
 msgstr ""
 
-#: src/plugin.c:599
+#: src/plugin.c:616
 msgid "Record clipboard history (kept in memory only, cleared on logout)"
 msgstr ""
 
-#: src/plugin.c:601
+#: src/plugin.c:618
 msgid "Text copied by password managers is never recorded"
 msgstr ""
 
-#: src/plugin.c:605
+#: src/plugin.c:622
 msgid "Show the timer countdown on the panel"
 msgstr ""
 
-#: src/plugin.c:611
+#: src/plugin.c:628
 msgid "Type ? in the launcher to see all commands."
 msgstr ""
 
-#: src/plugin.c:626
+#: src/plugin.c:643
 msgid "A Spotlight-like application launcher"
 msgstr ""
 
@@ -410,50 +414,50 @@ msgstr ""
 msgid "The %s timer has finished"
 msgstr ""
 
-#: src/timer.c:363
+#: src/timer.c:365
 msgid "Timers"
 msgstr ""
 
 #. TRANSLATORS: tooltip line: "<label>  <remaining> left (ends <clock>)"
-#: src/timer.c:372
+#: src/timer.c:374
 #, c-format
 msgid "%s  %s left (%s)"
 msgstr ""
 
-#: src/timer.c:494
+#: src/timer.c:501
 #, c-format
 msgid "Start a %s timer: %s"
 msgstr ""
 
-#: src/timer.c:495
+#: src/timer.c:502
 #, c-format
 msgid "Start a %s timer"
 msgstr ""
 
-#: src/timer.c:496
+#: src/timer.c:503
 #, c-format
 msgid "Ends at %s · Enter: start"
 msgstr ""
 
-#: src/timer.c:508
+#: src/timer.c:515
 msgid "Examples: t 5m · t 1h30m meeting · t 3min tea · t 15:30"
 msgstr ""
 
-#: src/timer.c:509
+#: src/timer.c:516
 msgid "A bare number means minutes (t 25 = 25 min) · Units: h m s"
 msgstr ""
 
-#: src/timer.c:519
+#: src/timer.c:526
 #, c-format
 msgid "%s left  %s"
 msgstr ""
 
-#: src/timer.c:520
+#: src/timer.c:527
 #, c-format
 msgid "Ends at %s · Enter: cancel"
 msgstr ""
 
-#: src/windows.c:278
+#: src/windows.c:282
 #, c-format
 msgid "%s · Workspace %ld"
 msgstr ""

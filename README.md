@@ -28,7 +28,7 @@ xfce4-panel -r        # only needed when updating an installed version
 
 Then right-click the panel → Panel → Add New Items… → **Nut Launcher**.
 
-When the plugin is first added it registers **Super+Space** as its shortcut (unless that key is already taken). Change it in the plugin's Properties, together with the language, panel icon color (automatic / white / black), background opacity, web search engine, and more.
+When the plugin is first added it registers **Super+Space** as its shortcut (unless that key is already taken). Change it in the plugin's Properties (also opened by the gear at the right end of the search box), together with the language, panel icon color (automatic / white / black), background opacity, web search engine, and more.
 
 To uninstall, remove the item from the panel (this also removes the shortcut), then run `sudo make uninstall`.
 

@@ -28,6 +28,8 @@ struct _NutLauncher {
   gboolean   timer_mode;
   guint      timer_tick;   /* live countdown while the timer list is shown */
   int        fixed_h;
+  NutLauncherAction settings_cb;
+  gpointer   settings_data;
   GtkCssProvider *opacity_css;     /* frame height with MAX_ROWS rows; 0 = not measured */
 };
 
@@ -41,6 +43,8 @@ static const char *css =
   ".nut-entry, .nut-entry:focus { font-size: 20px; min-height: 44px; border: none; box-shadow: none;"
   "  background: transparent; padding: 0 6px; }\n"
   ".nut-entry image.left { margin-right: 10px; }\n" /* gap between the magnifier and the text */
+  ".nut-entry image.right { margin-left: 8px; opacity: 0.55; }\n"
+  ".nut-entry image.right:hover { opacity: 1; }\n"
   ".nut-list, .nut-list row { background: transparent; }\n"
   ".nut-list row { border-radius: 8px; padding: 4px 8px; }\n"
   ".nut-list row:selected { background-color: @theme_selected_bg_color; }\n"
@@ -905,6 +909,17 @@ update_composited (GdkScreen *screen, NutLauncher *l)
 }
 
 static void
+on_icon_press (GtkEntry *e, GtkEntryIconPosition pos, GdkEvent *ev, NutLauncher *l)
+{
+  guint button = 0;
+  if (pos != GTK_ENTRY_ICON_SECONDARY || !l->settings_cb ||
+      (gdk_event_get_button (ev, &button) && button != GDK_BUTTON_PRIMARY))
+    return;
+  nut_launcher_hide (l); /* the dialog takes the focus anyway */
+  l->settings_cb (l->settings_data);
+}
+
+static void
 update_entry_icon (GtkWidget *entry, NutLauncher *l)
 {
   GdkRGBA c;
@@ -912,6 +927,12 @@ update_entry_icon (GtkWidget *entry, NutLauncher *l)
   GdkPixbuf *pb = nut_icon_pixbuf (20, &c);
   gtk_entry_set_icon_from_pixbuf (GTK_ENTRY (entry), GTK_ENTRY_ICON_PRIMARY, pb);
   g_object_unref (pb);
+  if (l->settings_cb)
+    {
+      pb = nut_gear_pixbuf (18, &c);
+      gtk_entry_set_icon_from_pixbuf (GTK_ENTRY (entry), GTK_ENTRY_ICON_SECONDARY, pb);
+      g_object_unref (pb);
+    }
 }
 
 /* ----------------------------------------------------------------- public */
@@ -999,6 +1020,7 @@ nut_launcher_new (void)
   g_signal_connect (screen, "composited-changed", G_CALLBACK (update_composited), l);
   g_signal_connect (frame, "size-allocate", G_CALLBACK (on_frame_allocate), l);
   g_signal_connect (l->entry, "style-updated", G_CALLBACK (update_entry_icon), l);
+  g_signal_connect (l->entry, "icon-press", G_CALLBACK (on_icon_press), l);
 
   l->opacity_css = gtk_css_provider_new ();
   gtk_style_context_add_provider_for_screen (screen, GTK_STYLE_PROVIDER (l->opacity_css),
@@ -1118,6 +1140,20 @@ nut_launcher_toggle (NutLauncher *l)
     nut_launcher_hide (l);
   else if (!l->focus_lost_at || g_get_monotonic_time () - l->focus_lost_at > 500 * 1000)
     nut_launcher_show (l);
+}
+
+void
+nut_launcher_set_settings_cb (NutLauncher *l, NutLauncherAction cb, gpointer data)
+{
+  l->settings_cb = cb;
+  l->settings_data = data;
+  if (cb)
+    {
+      update_entry_icon (l->entry, l);
+      gtk_entry_set_icon_tooltip_text (GTK_ENTRY (l->entry), GTK_ENTRY_ICON_SECONDARY, _("Properties"));
+    }
+  else
+    gtk_entry_set_icon_from_pixbuf (GTK_ENTRY (l->entry), GTK_ENTRY_ICON_SECONDARY, NULL);
 }
 
 void

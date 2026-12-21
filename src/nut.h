@@ -112,6 +112,7 @@ typedef enum { NUT_ICON_AUTO, NUT_ICON_WHITE, NUT_ICON_BLACK } NutIconColor;
 void             nut_icon_color_for_mode (NutIconColor mode, GtkWidget *widget, GdkRGBA *out);
 cairo_surface_t *nut_icon_surface        (int size, int scale, const GdkRGBA *color);
 GdkPixbuf       *nut_icon_pixbuf         (int size, const GdkRGBA *color);
+GdkPixbuf       *nut_gear_pixbuf         (int size, const GdkRGBA *color);
 
 /* i18n.c ----------------------------------------------------------------- */
 void        nut_i18n_set_language   (const char *lang);   /* "" = follow the system */
@@ -144,6 +145,9 @@ void         nut_launcher_show       (NutLauncher *l);
 void         nut_launcher_hide       (NutLauncher *l);
 void         nut_launcher_set_web_url (NutLauncher *l, const char *tmpl);
 void         nut_launcher_set_text   (NutLauncher *l, const char *text);
+/* shows a settings button in the entry; NULL hides it */
+typedef void (*NutLauncherAction) (gpointer data);
+void         nut_launcher_set_settings_cb (NutLauncher *l, NutLauncherAction cb, gpointer data);
 /* background opacity, 0.3 .. 1.0 (only visible with a compositor) */
 void         nut_launcher_set_opacity (NutLauncher *l, double opacity);
 

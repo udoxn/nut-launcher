@@ -66,3 +66,38 @@ nut_icon_pixbuf (int size, const GdkRGBA *color)
   cairo_surface_destroy (s);
   return pb;
 }
+
+/* Settings gear in the same single-colour style: 8 teeth around a ring. */
+GdkPixbuf *
+nut_gear_pixbuf (int size, const GdkRGBA *color)
+{
+  size = MAX (size, 8);
+  cairo_surface_t *s = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, size, size);
+  cairo_t *cr = cairo_create (s);
+  gdk_cairo_set_source_rgba (cr, color);
+  cairo_translate (cr, size / 2.0, size / 2.0);
+
+  const int teeth = 8;
+  double step = 2 * G_PI / teeth;
+  double ro = size * 0.47, ri = size * 0.34, hole = size * 0.15;
+  for (int k = 0; k < teeth; k++)
+    {
+      double a = k * step - G_PI / 2;
+      static const struct { double r, f; } pts[] = { { 0, -0.32 }, { 1, -0.17 }, { 1, 0.17 }, { 0, 0.32 } };
+      for (guint i = 0; i < G_N_ELEMENTS (pts); i++)
+        {
+          double r = pts[i].r ? ro : ri, t = a + pts[i].f * step;
+          cairo_line_to (cr, r * cos (t), r * sin (t));
+        }
+    }
+  cairo_close_path (cr);
+  cairo_new_sub_path (cr);
+  cairo_arc (cr, 0, 0, hole, 0, 2 * G_PI);
+  cairo_set_fill_rule (cr, CAIRO_FILL_RULE_EVEN_ODD);
+  cairo_fill (cr);
+  cairo_destroy (cr);
+
+  GdkPixbuf *pb = gdk_pixbuf_get_from_surface (s, 0, 0, size, size);
+  cairo_surface_destroy (s);
+  return pb;
+}

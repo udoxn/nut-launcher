@@ -555,6 +555,43 @@ test_windows (void)
   gtk_widget_destroy (skip);
 }
 
+static int settings_opened;
+
+static void
+on_settings (gpointer data)
+{
+  settings_opened++;
+  g_assert_true (data == &settings_opened);
+}
+
+static void
+press_icon (GtkEntryIconPosition pos, guint button)
+{
+  GdkEvent *ev = gdk_event_new (GDK_BUTTON_PRESS);
+  ev->button.button = button;
+  ev->button.window = g_object_ref (gtk_widget_get_window (entry));
+  g_signal_emit_by_name (entry, "icon-press", pos, ev);
+  gdk_event_free (ev);
+}
+
+static void
+test_settings_button (void)
+{
+  g_assert_cmpint (gtk_entry_get_icon_storage_type (GTK_ENTRY (entry), GTK_ENTRY_ICON_SECONDARY), ==, GTK_IMAGE_EMPTY);
+  nut_launcher_set_settings_cb (l, on_settings, &settings_opened);
+  g_assert_cmpint (gtk_entry_get_icon_storage_type (GTK_ENTRY (entry), GTK_ENTRY_ICON_SECONDARY), ==, GTK_IMAGE_PIXBUF);
+  open_popup ();
+  press_icon (GTK_ENTRY_ICON_PRIMARY, 1);    /* the magnifier does nothing */
+  press_icon (GTK_ENTRY_ICON_SECONDARY, 3);  /* nor a right click */
+  g_assert_cmpint (settings_opened, ==, 0);
+  g_assert_true (gtk_widget_get_visible (win));
+  press_icon (GTK_ENTRY_ICON_SECONDARY, 1);
+  g_assert_cmpint (settings_opened, ==, 1);
+  g_assert_false (gtk_widget_get_visible (win));
+  nut_launcher_set_settings_cb (l, NULL, NULL);
+  g_assert_cmpint (gtk_entry_get_icon_storage_type (GTK_ENTRY (entry), GTK_ENTRY_ICON_SECONDARY), ==, GTK_IMAGE_EMPTY);
+}
+
 static void
 test_icon (void)
 {
@@ -565,6 +602,9 @@ test_icon (void)
         cairo_surface_t *s = nut_icon_surface (size, scale, &c);
         g_assert_cmpint (cairo_surface_status (s), ==, CAIRO_STATUS_SUCCESS);
         cairo_surface_destroy (s);
+        GdkPixbuf *pb = nut_gear_pixbuf (size, &c);
+        g_assert_nonnull (pb);
+        g_object_unref (pb);
       }
 }
 
@@ -599,6 +639,7 @@ main (int argc, char **argv)
   g_test_add_func ("/ui/recreate", test_recreate);
   g_test_add_func ("/ui/clipboard", test_clipboard);
   g_test_add_func ("/ui/windows", test_windows);
+  g_test_add_func ("/ui/settings-button", test_settings_button);
   g_test_add_func ("/ui/icon", test_icon);
   int rc = g_test_run ();
   nut_launcher_free (l);

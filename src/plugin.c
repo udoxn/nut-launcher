@@ -241,12 +241,23 @@ apply_settings (Nut *n)
 
 /* ------------------------------------------------------------- launcher */
 
+static void on_configure (XfcePanelPlugin *plugin, Nut *n);
+
+/* the gear button in the launcher's entry */
+static void
+open_properties (gpointer data)
+{
+  Nut *n = data;
+  on_configure (n->plugin, n);
+}
+
 static NutLauncher *
 get_launcher (Nut *n)
 {
   if (!n->launcher)
     {
       n->launcher = nut_launcher_new ();
+      nut_launcher_set_settings_cb (n->launcher, open_properties, n);
       nut_launcher_set_web_url (n->launcher, n->web_url);
       nut_launcher_set_opacity (n->launcher, n->opacity / 100.0);
     }
@@ -472,8 +483,6 @@ on_dialog_response (GtkDialog *d, int resp, Nut *n)
   n->dialog = NULL;
   xfce_panel_plugin_unblock_menu (n->plugin);
 }
-
-static void on_configure (XfcePanelPlugin *plugin, Nut *n);
 
 /* Rebuild the properties dialog in the new language (from idle, not from
  * inside the combo box's own signal handler). */
