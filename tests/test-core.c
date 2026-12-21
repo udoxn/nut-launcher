@@ -523,6 +523,7 @@ test_cmd_no_leaks (void)
 
 /* The real notification, received by a fake daemon on a private bus. */
 static char *note_summary, *note_body;
+static int note_actions;
 
 static void
 on_notify_call (GDBusConnection *c, const char *sender, const char *path, const char *iface,
@@ -532,6 +533,9 @@ on_notify_call (GDBusConnection *c, const char *sender, const char *path, const 
   g_free (note_body);
   g_variant_get_child (params, 3, "s", &note_summary);
   g_variant_get_child (params, 4, "s", &note_body);
+  GVariant *actions = g_variant_get_child_value (params, 5);
+  note_actions = g_variant_n_children (actions);
+  g_variant_unref (actions);
   g_dbus_method_invocation_return_value (inv, g_variant_new ("(u)", 1));
 }
 
@@ -1155,20 +1159,12 @@ test_timer_run (void)
     }
   g_assert_false (g_file_test (store, G_FILE_TEST_EXISTS));
 
-  /* expiry notifies; "snooze" starts a new 5 minute timer */
+  /* expiry notifies, without buttons (no snooze) */
   g_assert_true (nut_timer_activate ("new:1s tea"));
   daemon_wait ();
   g_assert_nonnull (strstr (note_summary, "tea"));
+  g_assert_cmpint (note_actions, ==, 0);
   g_assert_cmpuint (nut_timer_count (), ==, 0);
-  g_dbus_connection_emit_signal (d.c, NULL, "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
-                                 "ActionInvoked", g_variant_new ("(us)", 99, "snooze"), NULL);
-  spin (100);
-  g_assert_cmpuint (nut_timer_count (), ==, 0); /* someone else's */
-  g_dbus_connection_emit_signal (d.c, NULL, "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
-                                 "ActionInvoked", g_variant_new ("(us)", 1, "snooze"), NULL);
-  for (int i = 0; i < 100 && !nut_timer_count (); i++)
-    spin (10);
-  g_assert_cmpuint (nut_timer_count (), ==, 1);
   nut_timer_shutdown ();
 
   /* expired while the panel was away: reported once. Damaged: ignored. */

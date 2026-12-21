@@ -3,14 +3,13 @@
 /* Timers: "t 5m", "t 1h30m 会議", "t 3分 カップ麺", "t 15:30".
  * Driven by wall-clock end times checked once a second (only while a timer
  * runs), so they survive suspend; persisted so they survive panel restarts.
- * Expiry raises a desktop notification (with a snooze action) and a sound.
+ * Expiry raises a desktop notification and a sound.
  * At most NUT_TIMER_MAX run at once; each can be paused. */
 #include "nut.h"
 #include <string.h>
 #include <stdio.h>
 #include <glib/gstdio.h>
 
-#define SNOOZE_USEC  ((gint64) 5 * 60 * G_USEC_PER_SEC)
 #define MAX_DURATION ((gint64) 7 * 24 * 3600 * G_USEC_PER_SEC)
 #define SOUND_FILE   "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
 
@@ -24,8 +23,6 @@ static gpointer changed_data;
 static char *store_path;
 
 static GDBusConnection *bus;
-static guint action_sub;
-static GHashTable *notif_labels; /* notification id -> label (for snooze) */
 
 static void
 timer_free (gpointer p)
@@ -140,34 +137,11 @@ play_sound (void)
 }
 
 static void
-on_notify_reply (GObject *src, GAsyncResult *res, gpointer data)
-{
-  char *label = data;
-  GVariant *v = g_dbus_connection_call_finish (G_DBUS_CONNECTION (src), res, NULL);
-  if (v && notif_labels)
-    {
-      guint32 id;
-      g_variant_get (v, "(u)", &id);
-      g_hash_table_replace (notif_labels, GUINT_TO_POINTER (id), label);
-      label = NULL;
-    }
-  if (v)
-    g_variant_unref (v);
-  g_free (label);
-}
-
-static void
-notify (const char *summary, const char *body, const char *label, gboolean snooze)
+notify (const char *summary, const char *body)
 {
   if (!bus)
     return;
-  GVariantBuilder actions, hints;
-  g_variant_builder_init (&actions, G_VARIANT_TYPE ("as"));
-  if (snooze)
-    {
-      g_variant_builder_add (&actions, "s", "snooze");
-      g_variant_builder_add (&actions, "s", _("Snooze 5 min"));
-    }
+  GVariantBuilder hints;
   g_variant_builder_init (&hints, G_VARIANT_TYPE ("a{sv}"));
   g_variant_builder_add (&hints, "{sv}", "urgency", g_variant_new_byte (2)); /* critical: stays */
   g_variant_builder_add (&hints, "{sv}", "desktop-entry", g_variant_new_string ("nut-launcher"));
@@ -175,27 +149,8 @@ notify (const char *summary, const char *body, const char *label, gboolean snooz
   g_dbus_connection_call (bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                           "org.freedesktop.Notifications", "Notify",
                           g_variant_new ("(susssasa{sv}i)", "Nut Launcher", 0, "alarm-symbolic",
-                                         summary, body ? body : "", &actions, &hints, 0),
-                          G_VARIANT_TYPE ("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL,
-                          on_notify_reply, g_strdup (label ? label : ""));
-}
-
-static void
-on_action (GDBusConnection *c, const char *sender, const char *path, const char *iface,
-           const char *signal, GVariant *params, gpointer u)
-{
-  guint32 id;
-  const char *action;
-  g_variant_get (params, "(u&s)", &id, &action);
-  if (!notif_labels || !g_hash_table_contains (notif_labels, GUINT_TO_POINTER (id)))
-    return; /* not ours */
-  if (g_strcmp0 (action, "snooze") == 0)
-    {
-      const char *label = g_hash_table_lookup (notif_labels, GUINT_TO_POINTER (id));
-      if (!nut_timer_start (g_get_real_time () + SNOOZE_USEC, SNOOZE_USEC, label))
-        g_warning ("nut-launcher: cannot snooze, %d timers are running already", NUT_TIMER_MAX);
-    }
-  g_hash_table_remove (notif_labels, GUINT_TO_POINTER (id));
+                                         summary, body ? body : "", NULL, &hints, 0),
+                          G_VARIANT_TYPE ("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
 }
 
 static void
@@ -207,7 +162,7 @@ fire (Timer *t, gboolean late)
   /* TRANSLATORS: %s is a duration such as "5m" */
   char *body = late ? g_strdup_printf (_("The %s timer finished while the panel was not running"), len)
                     : g_strdup_printf (_("The %s timer has finished"), len);
-  notify (summary, body, t->label, TRUE);
+  notify (summary, body);
   play_sound ();
   g_free (body);
   g_free (summary);
@@ -260,14 +215,7 @@ nut_timer_init (NutTimerChanged cb, gpointer data)
   if (store_path)
     return;
   store_path = g_build_filename (g_get_user_data_dir (), "nut-launcher", "timers.ini", NULL);
-  notif_labels = g_hash_table_new_full (NULL, NULL, NULL, g_free);
-
   bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
-  if (bus)
-    action_sub = g_dbus_connection_signal_subscribe (bus, "org.freedesktop.Notifications",
-                                                     "org.freedesktop.Notifications", "ActionInvoked",
-                                                     "/org/freedesktop/Notifications", NULL,
-                                                     G_DBUS_SIGNAL_FLAGS_NONE, on_action, NULL, NULL);
 
   /* restore timers from a previous session / panel restart */
   GKeyFile *kf = g_key_file_new ();
@@ -311,11 +259,7 @@ nut_timer_shutdown (void)
   if (tick_source)
     g_source_remove (tick_source);
   tick_source = 0;
-  if (bus && action_sub)
-    g_dbus_connection_signal_unsubscribe (bus, action_sub);
-  action_sub = 0;
   g_clear_object (&bus);
-  g_clear_pointer (&notif_labels, g_hash_table_destroy);
   /* keep the file: timers resume when the plugin comes back */
   g_list_free_full (timers, timer_free);
   timers = NULL;
