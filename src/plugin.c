@@ -10,6 +10,7 @@
 #define PLUGIN_NAME     "nut-launcher"
 #define POPUP_COMMAND   "xfce4-panel --plugin-event=" PLUGIN_NAME ":popup:bool:true"
 #define DEFAULT_ACCEL   "<Super>space"
+#define DEFAULT_OPACITY 95 /* percent */
 #define DEFAULT_WEB     "https://www.google.com/search?q=%s"
 #define SHORTCUTS_CH    "xfce4-keyboard-shortcuts"
 
@@ -145,7 +146,7 @@ load_settings (Nut *n)
   n->file_search = TRUE;
   n->clip_history = TRUE;
   n->timer_on_panel = TRUE;
-  n->opacity = 85;
+  n->opacity = DEFAULT_OPACITY;
   n->language = g_strdup ("");
   gboolean first_run = TRUE;
 
@@ -160,7 +161,7 @@ load_settings (Nut *n)
           n->file_search = xfce_rc_read_bool_entry (rc, "file_search", TRUE);
           n->clip_history = xfce_rc_read_bool_entry (rc, "clip_history", TRUE);
           n->timer_on_panel = xfce_rc_read_bool_entry (rc, "timer_on_panel", TRUE);
-          n->opacity = CLAMP (xfce_rc_read_int_entry (rc, "opacity", 85), 30, 100);
+          n->opacity = CLAMP (xfce_rc_read_int_entry (rc, "opacity", DEFAULT_OPACITY), 30, 100);
           g_free (n->language);
           n->language = g_strdup (xfce_rc_read_entry (rc, "language", ""));
           n->icon_color = CLAMP (xfce_rc_read_int_entry (rc, "icon_color", NUT_ICON_AUTO),
@@ -592,7 +593,7 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   GtkWidget *op = gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 30, 100, 1);
   gtk_range_set_value (GTK_RANGE (op), n->opacity);
   gtk_scale_set_value_pos (GTK_SCALE (op), GTK_POS_RIGHT);
-  gtk_scale_add_mark (GTK_SCALE (op), 85, GTK_POS_BOTTOM, NULL);
+  gtk_scale_add_mark (GTK_SCALE (op), DEFAULT_OPACITY, GTK_POS_BOTTOM, NULL);
   /* xgettext:no-c-format */
   gtk_widget_set_tooltip_text (op, _("100% is fully opaque. Only has an effect while a compositor (e.g. picom) is running"));
   g_signal_connect (op, "value-changed", G_CALLBACK (on_opacity_changed), n);

@@ -1003,7 +1003,7 @@ nut_launcher_new (void)
   l->opacity_css = gtk_css_provider_new ();
   gtk_style_context_add_provider_for_screen (screen, GTK_STYLE_PROVIDER (l->opacity_css),
                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-  nut_launcher_set_opacity (l, 0.85);
+  nut_launcher_set_opacity (l, 0.95);
 
   gtk_widget_show_all (l->outer);
   update_entry_icon (l->entry, l);
