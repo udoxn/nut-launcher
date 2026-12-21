@@ -6,6 +6,8 @@ src/emoji.c
 src/files.c
 src/i18n.c
 src/launcher.c
+src/linkedit.c
+src/links.c
 src/plugin.c
 src/timer.c
 src/timerwin.c

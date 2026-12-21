@@ -43,6 +43,7 @@ Type `?` in the launcher to see every command. Pressing Enter on a help row puts
 | `example.com` | Open the URL |
 | `>command` | Run a shell command in the background; a notification appears if it fails (Shift+Enter runs it in a terminal) |
 | `?text` | Web search |
+| `gh text`, `yt text`, `man ls` | Quick links: your own keywords for searching a site or running a command |
 | `~/`, `/` | Open a path (Tab completes) |
 | `t 5m`, `t 1h30m meeting`, `t 15:30` | Start a timer (up to 5 at once). A bare number means minutes. `t ` alone lists running timers; Enter cancels one |
 | `e text` | Search emoji by name or keyword (`e fire`, `e heart`). Enter copies it; `e ` alone lists your most used |
@@ -55,6 +56,10 @@ Applications you launch often move up the list (`~/.local/share/nut-launcher/usa
 ### Windows
 
 Open windows appear in normal results (matched by title and WM_CLASS). Enter brings the window to the front, switching workspace if needed.
+
+### Quick links
+
+Keywords of your own: `gh nut-launcher` searches GitHub, `man ls` opens the manual in a terminal. Each one is a URL or a command in which `%s` is replaced with the words typed after the keyword (URL-escaped, or passed to the command as one quoted argument); without `%s` the keyword alone opens it. Typing a keyword or a link's name also offers it among the normal results. Edit them in Properties → "Edit quick links…" (keywords of the built-in commands such as `t`, `e` or `cb` are refused). They are stored in `~/.config/nut-launcher/quicklinks.ini`; GitHub, YouTube, Wikipedia, Debian packages and `man` are there as examples until you change them.
 
 ### Timers
 
@@ -79,6 +84,7 @@ Kept in memory only (up to 200 entries, never written to disk). Text copied by p
 - `src/emoji.c` emoji search (reads IBus `.dict` GVariant files directly; no libibus)
 - `src/timer.c` timers (notifications via org.freedesktop.Notifications over GDBus), `src/timerwin.c` their windows
 - `src/cmd.c` runs shell commands and reports failures
+- `src/links.c` quick links, `src/linkedit.c` their editor
 - `src/calc.c` expression parser, `src/match.c` text normalization and scoring, `src/history.c` launch counts
 - `po/` translations
 

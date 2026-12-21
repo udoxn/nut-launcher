@@ -24,6 +24,7 @@ typedef enum {
   NUT_KIND_TIMER,
   NUT_KIND_HELP,
   NUT_KIND_EMOJI,
+  NUT_KIND_LINK,
 } NutKind;
 
 typedef struct {
@@ -82,6 +83,27 @@ GPtrArray *nut_history_top (const char *prefix, int max);
 void  nut_emoji_search   (const char *needle, GPtrArray *out, int max); /* needle folded */
 void  nut_emoji_used     (const char *emoji);
 void  nut_emoji_shutdown (void);
+
+/* links.c ---------------------------------------------------------------- */
+typedef enum { NUT_LINK_URL, NUT_LINK_COMMAND, NUT_LINK_TERMINAL } NutLinkType;
+typedef struct {
+  char        *keyword;
+  char        *name;
+  NutLinkType  type;
+  char        *target;   /* URL or command line; %s = the words typed */
+} NutLink;
+NutLink   *nut_link_new          (const char *keyword, const char *name, NutLinkType type, const char *target);
+GPtrArray *nut_links_new_array   (void);                 /* frees its NutLinks */
+GPtrArray *nut_links_get         (void);                 /* current list, owned */
+gboolean   nut_links_save        (GPtrArray *links);
+void       nut_links_shutdown    (void);
+gboolean   nut_link_keyword_ok   (const char *kw, GPtrArray *others, const char **why);
+gboolean   nut_link_takes_words  (const NutLink *k);
+char      *nut_link_expand       (const NutLink *k, const char *words);
+gboolean   nut_links_query       (const char *input, GPtrArray *out);
+void       nut_links_search      (const char *needle, GPtrArray *out);
+char      *nut_links_keywords    (void);
+GtkWidget *nut_links_editor_new  (GtkWindow *parent);   /* linkedit.c */
 
 /* calc.c ----------------------------------------------------------------- */
 /* Returns TRUE and sets *out if expr is a complete arithmetic expression. */

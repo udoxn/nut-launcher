@@ -48,6 +48,13 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
     }
 
   nut_is_url (s);
+  if (g_utf8_validate (s, -1, NULL))
+    {
+      GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+      nut_links_query (s, res); /* the built-in examples: no config file in a fresh HOME */
+      nut_links_search (f, res);
+      g_ptr_array_unref (res);
+    }
 
   /* matching in both directions, fuzzy on and off */
   static const char *hays[] = { "firefox web browser", "|fire|camp fire|", "てきすとえでぃた", "a" };

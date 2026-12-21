@@ -1186,6 +1186,167 @@ test_timer_run (void)
   daemon_stop (&d);
 }
 
+/* ----------------------------------------------------------- quick links */
+
+static NutLink *
+link_by_kw (const char *kw)
+{
+  GPtrArray *a = nut_links_get ();
+  for (guint i = 0; i < a->len; i++)
+    if (g_str_equal (((NutLink *) a->pdata[i])->keyword, kw))
+      return a->pdata[i];
+  return NULL;
+}
+
+static char *
+links_path (void)
+{
+  return g_build_filename (g_get_user_config_dir (), "nut-launcher", "quicklinks.ini", NULL);
+}
+
+static void
+test_links_expand (void)
+{
+  NutLink *u = nut_link_new ("gh", "GitHub", NUT_LINK_URL, "https://github.com/search?q=%s&x=%s");
+  char *s = nut_link_expand (u, "a b&c/日");
+  g_assert_cmpstr (s, ==, "https://github.com/search?q=a%20b%26c%2F%E6%97%A5&x=a%20b%26c%2F%E6%97%A5");
+  g_free (s);
+  NutLink *bare = nut_link_new ("ex", NULL, NUT_LINK_URL, "example.com/dash");
+  g_assert_cmpstr (bare->name, ==, "ex"); /* name defaults to the keyword */
+  g_assert_false (nut_link_takes_words (bare));
+  s = nut_link_expand (bare, "ignored");
+  g_assert_cmpstr (s, ==, "https://example.com/dash");
+  g_free (s);
+  /* words reach a command as one quoted argument, never as shell code */
+  NutLink *c = nut_link_new ("man", "Man", NUT_LINK_TERMINAL, "man %s");
+  s = nut_link_expand (c, "x; touch pwned 'q' $(id)");
+  g_assert_cmpstr (s, ==, "man 'x; touch pwned '\\''q'\\'' $(id)'");
+  g_free (s);
+  NutLink *bad = nut_link_new ("b", "B", 77, "x");
+  g_assert_cmpint (bad->type, ==, NUT_LINK_TERMINAL); /* clamped */
+  GPtrArray *a = nut_links_new_array ();
+  g_ptr_array_add (a, u);
+  g_ptr_array_add (a, bare);
+  g_ptr_array_add (a, c);
+  g_ptr_array_add (a, bad);
+  g_ptr_array_unref (a);
+}
+
+static void
+test_links_keywords (void)
+{
+  const char *good[] = { "gh", "w", "日本", "a-b", "x1", "tt", "ee", "cbx" };
+  const char *bad[] = { "", "t", "T", "e", "cb", "CB", "timer", "Emoji", "help", "タイマー", "絵文字", "へるぷ",
+                        "a b", "a\tb", "[x]", "a=b", "?w", ">x", "/x", "~x", "=x", "abcdefghijklmnopqrstu" };
+  for (guint i = 0; i < G_N_ELEMENTS (good); i++)
+    if (!nut_link_keyword_ok (good[i], NULL, NULL))
+      g_error ("keyword \"%s\" should be accepted", good[i]);
+  for (guint i = 0; i < G_N_ELEMENTS (bad); i++)
+    {
+      const char *why = NULL;
+      if (nut_link_keyword_ok (bad[i], NULL, &why))
+        g_error ("keyword \"%s\" should be refused", bad[i]);
+      g_assert_nonnull (why);
+    }
+  GPtrArray *others = nut_links_new_array ();
+  g_ptr_array_add (others, nut_link_new ("GH", "x", NUT_LINK_URL, "y"));
+  g_assert_false (nut_link_keyword_ok ("gh", others, NULL)); /* duplicate, any case */
+  g_assert_true (nut_link_keyword_ok ("gl", others, NULL));
+  g_ptr_array_unref (others);
+}
+
+static void
+test_links_store (void)
+{
+  char *p = links_path ();
+  g_unlink (p);
+  nut_links_shutdown ();
+  /* examples until there is a file */
+  g_assert_cmpuint (nut_links_get ()->len, ==, 5);
+  g_assert_nonnull (link_by_kw ("gh"));
+  g_assert_cmpint (link_by_kw ("man")->type, ==, NUT_LINK_TERMINAL);
+
+  GPtrArray *a = nut_links_new_array ();
+  g_ptr_array_add (a, nut_link_new ("dd", "DuckDuckGo", NUT_LINK_URL, "https://duckduckgo.com/?q=%s"));
+  g_ptr_array_add (a, nut_link_new ("up", "Update", NUT_LINK_COMMAND, "apt list --upgradable"));
+  g_ptr_array_add (a, nut_link_new ("t", "reserved", NUT_LINK_URL, "x"));   /* skipped */
+  g_ptr_array_add (a, nut_link_new ("empty", "no target", NUT_LINK_URL, "")); /* skipped */
+  g_assert_true (nut_links_save (a));
+  g_ptr_array_unref (a);
+  g_assert_cmpuint (nut_links_get ()->len, ==, 2);
+  g_assert_cmpstr (link_by_kw ("up")->target, ==, "apt list --upgradable");
+  g_assert_cmpint (link_by_kw ("up")->type, ==, NUT_LINK_COMMAND);
+  g_assert_null (link_by_kw ("gh")); /* the examples are gone once saved */
+
+  /* edited by hand: noticed without a restart; bad entries are ignored */
+  g_usleep (20 * 1000);
+  g_assert_true (g_file_set_contents (p,
+    "[aw]\nname=ArchWiki\ntype=url\ntarget=https://wiki.archlinux.org/?search=%s\n"
+    "[notarget]\nname=x\n[cb]\ntarget=x\n[odd]\ntype=weird\ntarget=example.org\n", -1, NULL));
+  g_assert_cmpuint (nut_links_get ()->len, ==, 2);
+  g_assert_cmpint (link_by_kw ("odd")->type, ==, NUT_LINK_URL);
+  g_assert_cmpstr (link_by_kw ("aw")->name, ==, "ArchWiki");
+  g_assert_true (g_file_set_contents (p, "garbage [[[", -1, NULL));
+  g_assert_cmpuint (nut_links_get ()->len, ==, 0);
+
+  g_unlink (p);
+  g_free (p);
+  nut_links_shutdown ();
+}
+
+static NutResult *
+link_row (const char *input)
+{
+  static GPtrArray *res;
+  g_clear_pointer (&res, g_ptr_array_unref);
+  res = g_ptr_array_new_with_free_func (nut_result_free);
+  if (!nut_links_query (input, res))
+    return NULL;
+  g_assert_cmpuint (res->len, ==, 1);
+  return res->pdata[0];
+}
+
+static void
+test_links_query (void)
+{
+  char *p = links_path ();
+  g_unlink (p);
+  nut_links_shutdown (); /* the examples */
+  NutResult *r = link_row ("gh nut launcher");
+  g_assert_cmpstr (r->data, ==, "url:gh\nhttps://github.com/search?q=nut%20launcher");
+  g_assert_nonnull (strstr (r->title, "nut launcher"));
+  r = link_row ("  GH  x ");
+  g_assert_cmpstr (r->data, ==, "url:gh\nhttps://github.com/search?q=x");
+  r = link_row ("gh "); /* words still missing */
+  g_assert_null (r->data);
+  r = link_row ("man printf");
+  g_assert_cmpstr (r->data, ==, "term:man\nman 'printf'");
+  g_assert_null (link_row ("gh"));        /* no space yet: normal search */
+  g_assert_null (link_row ("ghx foo"));
+  g_assert_null (link_row ("github foo"));
+  g_assert_null (link_row (""));
+
+  /* found by keyword or name among the normal results */
+  GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+  nut_links_search ("gh", res);
+  g_assert_cmpuint (res->len, ==, 1);
+  g_assert_cmpstr (((NutResult *) res->pdata[0])->data, ==, "ins:gh ");
+  g_ptr_array_set_size (res, 0);
+  nut_links_search ("youtu", res);
+  g_assert_cmpuint (res->len, ==, 1);
+  g_assert_cmpstr (((NutResult *) res->pdata[0])->data, ==, "ins:yt ");
+  g_ptr_array_set_size (res, 0);
+  nut_links_search ("zzzz", res);
+  g_assert_cmpuint (res->len, ==, 0);
+  g_ptr_array_unref (res);
+
+  char *kws = nut_links_keywords ();
+  g_assert_cmpstr (kws, ==, "gh, yt, w, deb, man");
+  g_free (kws);
+  link_row ("gh x"); /* frees the last row */
+  g_free (p);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -1208,6 +1369,7 @@ main (int argc, char **argv)
       g_setenv ("HOME", home, TRUE);
       g_setenv ("XDG_DATA_HOME", tmp, TRUE);
       g_setenv ("XDG_CACHE_HOME", tmp, TRUE);
+      g_setenv ("XDG_CONFIG_HOME", tmp, TRUE);
       g_setenv ("XDG_DATA_DIRS", home, TRUE);
       g_setenv ("LANGUAGE", "en", TRUE);
       g_setenv ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent", TRUE);
@@ -1240,6 +1402,10 @@ main (int argc, char **argv)
   g_test_add_func ("/cmd/no-leaks", test_cmd_no_leaks);
   g_test_add_func ("/cmd/terminal", test_cmd_terminal);
   g_test_add_func ("/url", test_url);
+  g_test_add_func ("/links/expand", test_links_expand);
+  g_test_add_func ("/links/keywords", test_links_keywords);
+  g_test_add_func ("/links/store", test_links_store);
+  g_test_add_func ("/links/query", test_links_query);
   g_test_add_func ("/files/index", test_files_index);
   g_test_add_func ("/files/path", test_files_path);
   g_test_add_func ("/history/bump", test_history);

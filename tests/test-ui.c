@@ -709,6 +709,163 @@ test_windows (void)
   gtk_widget_destroy (skip);
 }
 
+/* ----------------------------------------------------------- quick links */
+
+static void
+test_links_launcher (void)
+{
+  char *out = g_build_filename (g_get_home_dir (), "link-out", NULL);
+  GPtrArray *a = nut_links_new_array ();
+  g_ptr_array_add (a, nut_link_new ("gh", "GitHub", NUT_LINK_URL, "https://github.com/search?q=%s"));
+  char *cmd = g_strdup_printf ("printf %%s %%s > '%s'", out);
+  g_ptr_array_add (a, nut_link_new ("mk", "Make a file", NUT_LINK_COMMAND, cmd));
+  g_free (cmd);
+  g_assert_true (nut_links_save (a));
+  g_ptr_array_unref (a);
+
+  open_popup ();
+  nut_launcher_set_text (l, "gh nut launcher");
+  g_assert_cmpint (n_rows (), ==, 1);
+  g_assert_true (row_has (0, "nut launcher"));
+  g_assert_true (row_has (0, "https://github.com/search?q=nut%20launcher"));
+
+  nut_launcher_set_text (l, "gh ");
+  key_press (GDK_KEY_Return, 0); /* words missing: nothing happens */
+  g_assert_true (gtk_widget_get_visible (win));
+
+  /* the words reach the command as one argument */
+  nut_launcher_set_text (l, "mk a b; echo bad");
+  key_press (GDK_KEY_Return, 0);
+  g_assert_false (gtk_widget_get_visible (win));
+  char *s = NULL;
+  for (int i = 0; i < 200 && !s; i++)
+    {
+      spin (10);
+      g_file_get_contents (out, &s, NULL, NULL);
+    }
+  g_assert_cmpstr (s, ==, "a b; echo bad");
+  g_free (s);
+
+  /* found by name: Enter puts the keyword in the box */
+  open_popup ();
+  nut_launcher_set_text (l, "github");
+  int row = -1;
+  for (int i = 0; i < n_rows () && row < 0; i++)
+    if (row_has (i, "Quick link"))
+      row = i;
+  g_assert_cmpint (row, >=, 0);
+  while (selected () != row)
+    key_press (GDK_KEY_Down, 0);
+  key_press (GDK_KEY_Return, 0);
+  g_assert_cmpstr (entry_text (), ==, "gh ");
+  g_assert_true (gtk_widget_get_visible (win));
+
+  /* the help lists the keywords */
+  nut_launcher_set_text (l, "?");
+  gboolean listed = FALSE;
+  for (int i = 0; i < n_rows (); i++)
+    listed |= row_has (i, "gh, mk");
+  g_assert_true (listed);
+  g_assert_cmpint (n_rows (), <=, 9);
+  nut_launcher_hide (l);
+  g_free (out);
+}
+
+static GtkCellRenderer *
+column_renderer (GtkTreeView *v, int col)
+{
+  GList *cells = gtk_cell_layout_get_cells (GTK_CELL_LAYOUT (gtk_tree_view_get_column (v, col)));
+  GtkCellRenderer *r = cells->data;
+  g_list_free (cells);
+  return r;
+}
+
+static GList *
+widgets_of (GtkWidget *top, GType type)
+{
+  GList *found = NULL;
+  GList *stack = g_list_prepend (NULL, top);
+  while (stack)
+    {
+      GtkWidget *w = stack->data;
+      stack = g_list_delete_link (stack, stack);
+      if (G_TYPE_CHECK_INSTANCE_TYPE (w, type))
+        found = g_list_append (found, w);
+      if (GTK_IS_CONTAINER (w))
+        {
+          GList *c = gtk_container_get_children (GTK_CONTAINER (w));
+          stack = g_list_concat (c, stack);
+        }
+    }
+  return found;
+}
+
+static GtkWidget *
+button_labelled (GtkWidget *top, const char *label)
+{
+  GList *b = widgets_of (top, GTK_TYPE_BUTTON);
+  GtkWidget *found = NULL;
+  for (GList *i = b; i; i = i->next)
+    if (g_strcmp0 (gtk_button_get_label (i->data), label) == 0)
+      found = i->data;
+  g_list_free (b);
+  g_assert_nonnull (found);
+  return found;
+}
+
+static void
+test_links_editor (void)
+{
+  GPtrArray *a = nut_links_new_array ();
+  g_ptr_array_add (a, nut_link_new ("gh", "GitHub", NUT_LINK_URL, "https://github.com/search?q=%s"));
+  g_assert_true (nut_links_save (a));
+  g_ptr_array_unref (a);
+
+  GtkWidget *d = nut_links_editor_new (NULL);
+  gtk_widget_show (d);
+  GList *views = widgets_of (d, GTK_TYPE_TREE_VIEW);
+  GtkTreeView *v = views->data;
+  g_list_free (views);
+  GtkTreeModel *m = gtk_tree_view_get_model (v);
+  g_assert_cmpint (gtk_tree_model_iter_n_children (m, NULL), ==, 1);
+
+  /* add a row, then fill it in */
+  gtk_button_clicked (GTK_BUTTON (button_labelled (d, "_Add")));
+  g_assert_cmpint (gtk_tree_model_iter_n_children (m, NULL), ==, 2);
+  g_signal_emit_by_name (column_renderer (v, 0), "edited", "1", "t");   /* built-in */
+  g_signal_emit_by_name (column_renderer (v, 0), "edited", "1", "GH");  /* duplicate */
+  g_signal_emit_by_name (column_renderer (v, 0), "edited", "1", "a b"); /* space */
+  g_assert_cmpuint (nut_links_get ()->len, ==, 1);
+  g_signal_emit_by_name (column_renderer (v, 0), "edited", "1", "dd");
+  g_signal_emit_by_name (column_renderer (v, 3), "edited", "1", "https://duckduckgo.com/?q=%s");
+  g_assert_cmpuint (nut_links_get ()->len, ==, 2);
+  NutLink *k = nut_links_get ()->pdata[1];
+  g_assert_cmpstr (k->keyword, ==, "dd");
+  g_assert_cmpstr (k->name, ==, "dd"); /* name filled in from the keyword */
+  g_signal_emit_by_name (column_renderer (v, 1), "edited", "1", "DuckDuckGo");
+  g_assert_cmpstr (((NutLink *) nut_links_get ()->pdata[1])->name, ==, "DuckDuckGo");
+
+  /* type: command */
+  GtkTreeModel *types;
+  g_object_get (column_renderer (v, 2), "model", &types, NULL);
+  GtkTreeIter it;
+  gtk_tree_model_iter_nth_child (types, &it, NULL, NUT_LINK_COMMAND);
+  g_signal_emit_by_name (column_renderer (v, 2), "changed", "1", &it);
+  g_object_unref (types);
+  g_assert_cmpint (((NutLink *) nut_links_get ()->pdata[1])->type, ==, NUT_LINK_COMMAND);
+
+  /* remove the first one */
+  GtkTreePath *p = gtk_tree_path_new_from_string ("0");
+  gtk_tree_selection_select_path (gtk_tree_view_get_selection (v), p);
+  gtk_tree_path_free (p);
+  gtk_button_clicked (GTK_BUTTON (button_labelled (d, "_Remove")));
+  g_assert_cmpuint (nut_links_get ()->len, ==, 1);
+  g_assert_cmpstr (((NutLink *) nut_links_get ()->pdata[0])->keyword, ==, "dd");
+  gtk_button_clicked (GTK_BUTTON (button_labelled (d, "_Remove"))); /* nothing selected */
+  gtk_widget_destroy (d);
+  spin (50);
+}
+
 static int settings_opened;
 
 static void
@@ -831,6 +988,8 @@ main (int argc, char **argv)
   g_test_add_func ("/ui/clipboard", test_clipboard);
   g_test_add_func ("/ui/windows", test_windows);
   g_test_add_func ("/ui/settings-button", test_settings_button);
+  g_test_add_func ("/ui/links-launcher", test_links_launcher);
+  g_test_add_func ("/ui/links-editor", test_links_editor);
   g_test_add_func ("/ui/theme", test_theme);
   g_test_add_func ("/ui/icon", test_icon);
   int rc = g_test_run ();

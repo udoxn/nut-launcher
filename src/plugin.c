@@ -36,6 +36,7 @@ typedef struct {
   GtkWidget *accel_status;
   gboolean capturing;
 
+  GtkWidget *links_dialog;
   guint prewarm_id;
   guint reopen_id;
 } Nut;
@@ -432,6 +433,17 @@ on_opacity_changed (GtkRange *r, Nut *n)
 }
 
 static void
+on_edit_links (GtkButton *b, Nut *n)
+{
+  if (!n->links_dialog)
+    {
+      n->links_dialog = nut_links_editor_new (GTK_WINDOW (n->dialog));
+      g_object_add_weak_pointer (G_OBJECT (n->links_dialog), (gpointer *) &n->links_dialog);
+    }
+  gtk_window_present (GTK_WINDOW (n->links_dialog));
+}
+
+static void
 on_dialog_response (GtkDialog *d, int resp, Nut *n)
 {
   if (n->reopen_id)
@@ -597,6 +609,12 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   g_signal_connect (clip, "toggled", G_CALLBACK (on_clip_toggled), n);
   gtk_grid_attach (GTK_GRID (grid), clip, 0, 8, 2, 1);
 
+  GtkWidget *links = gtk_button_new_with_label (_("Edit quick links…"));
+  gtk_widget_set_halign (links, GTK_ALIGN_START);
+  gtk_widget_set_tooltip_text (links, _("Keywords for searching a site or running a command, e.g. “gh text”"));
+  g_signal_connect (links, "clicked", G_CALLBACK (on_edit_links), n);
+  gtk_grid_attach (GTK_GRID (grid), links, 0, 9, 2, 1);
+
   GtkWidget *help = gtk_label_new (
     _("Type ? in the launcher to see all commands."));
   gtk_label_set_xalign (GTK_LABEL (help), 0);
@@ -638,6 +656,7 @@ on_free_data (XfcePanelPlugin *plugin, Nut *n)
   nut_timer_shutdown ();
   nut_cmd_shutdown ();
   nut_emoji_shutdown ();
+  nut_links_shutdown ();
   nut_apps_shutdown ();
   g_free (n->web_url);
   g_free (n->language);

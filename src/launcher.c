@@ -77,6 +77,7 @@ kind_label (NutKind k)
     case NUT_KIND_TIMER: return _("Timer");
     case NUT_KIND_HELP: return _("Help");
     case NUT_KIND_EMOJI: return _("Emoji");
+    case NUT_KIND_LINK: return _("Quick link");
     }
   return "";
 }
@@ -100,6 +101,7 @@ weighted (const NutResult *r)
     case NUT_KIND_TIMER: return r->score;
     case NUT_KIND_HELP: return r->score;
     case NUT_KIND_EMOJI: return r->score;
+    case NUT_KIND_LINK: return r->score;
     }
   return 0;
 }
@@ -190,6 +192,10 @@ run_search (NutLauncher *l, const char *raw_in)
       goto done;
     }
 
+  /* "kw words": a quick link (keywords never clash with the commands below) */
+  if (nut_links_query (raw_in, res))
+    goto done;
+
   /* t <time> [label] / timer / タイマー: timers. Checked on the unstripped
    * input because "t " (with the space) is what switches the mode. */
   {
@@ -275,8 +281,8 @@ run_search (NutLauncher *l, const char *raw_in)
           N_("Enter runs / Shift+Enter runs in a terminal"), "utilities-terminal", ">" },
         { N_("~/ or /  Open a path"),
           N_("Tab completes / Ctrl+Enter opens the parent folder"), "folder", "~/" },
-        { N_("?text  Web search"),
-          N_("Engine is set in Properties · URLs like example.com open directly"),
+        { N_("?text  Web search · Quick links"),
+          NULL, /* lists the quick link keywords, see below */
           "web-browser", NULL },
         { N_("Keys"),
           N_("↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"),
@@ -285,8 +291,17 @@ run_search (NutLauncher *l, const char *raw_in)
       for (guint i = 0; i < G_N_ELEMENTS (help); i++)
         {
           GIcon *ic = g_themed_icon_new_with_default_fallbacks (help[i].icon);
-          g_ptr_array_add (res, nut_result_new (NUT_KIND_HELP, 0, _(help[i].title), _(help[i].sub), ic,
-                                                help[i].insert));
+          char *sub = NULL;
+          if (!help[i].sub)
+            {
+              char *kws = nut_links_keywords ();
+              /* TRANSLATORS: %s lists the quick link keywords, e.g. "gh, yt, w" */
+              sub = g_strdup_printf (_("Quick links: %s · Both are set in Properties"), kws);
+              g_free (kws);
+            }
+          g_ptr_array_add (res, nut_result_new (NUT_KIND_HELP, 0, _(help[i].title),
+                                                sub ? sub : _(help[i].sub), ic, help[i].insert));
+          g_free (sub);
           g_object_unref (ic);
         }
       goto done;
@@ -336,6 +351,7 @@ run_search (NutLauncher *l, const char *raw_in)
     }
 
   nut_apps_search (needle, res);
+  nut_links_search (needle, res);
   nut_windows_search (needle, res);
   search_sys (needle, res);
   nut_files_search (needle, res, 6);
@@ -609,6 +625,32 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
         return; /* hint row */
       gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_CLIPBOARD), r->data, -1);
       nut_emoji_used (r->data);
+      break;
+    case NUT_KIND_LINK:
+      if (!r->data)
+        return; /* still needs the words */
+      if (g_str_has_prefix (r->data, "ins:"))
+        {
+          nut_launcher_set_text (l, r->data + 4);
+          return;
+        }
+      {
+        /* "<how>:<keyword>\n<url or command>" */
+        const char *colon = strchr (r->data, ':'), *nl = strchr (r->data, '\n');
+        if (!colon || !nl)
+          return;
+        char *how = g_strndup (r->data, colon - r->data);
+        char *kw = g_strndup (colon + 1, nl - colon - 1);
+        char *key = g_strconcat ("link:", kw, NULL);
+        nut_history_bump (key); /* often used links rank higher */
+        if (g_str_equal (how, "url"))
+          open_uri (l, nl + 1);
+        else
+          nut_cmd_run (nl + 1, g_str_equal (how, "cmd") && !shift ? NUT_CMD_NOTIFY : NUT_CMD_TERMINAL);
+        g_free (key);
+        g_free (kw);
+        g_free (how);
+      }
       break;
     case NUT_KIND_HELP:
       if (r->data)
