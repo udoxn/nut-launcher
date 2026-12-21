@@ -40,6 +40,7 @@ static const char *css =
   ".nut-placeholder { font-size: 20px; opacity: 0.45; }\n"
   ".nut-entry, .nut-entry:focus { font-size: 20px; min-height: 44px; border: none; box-shadow: none;"
   "  background: transparent; padding: 0 6px; }\n"
+  ".nut-entry image.left { margin-right: 10px; }\n" /* gap between the magnifier and the text */
   ".nut-list, .nut-list row { background: transparent; }\n"
   ".nut-list row { border-radius: 8px; padding: 4px 8px; }\n"
   ".nut-list row:selected { background-color: @theme_selected_bg_color; }\n"
