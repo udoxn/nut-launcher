@@ -188,13 +188,132 @@ test_keys (void)
   g_assert_cmpint (selected (), ==, 0);
   key_press (GDK_KEY_Up, 0); /* wraps */
   g_assert_cmpint (selected (), ==, n - 1);
-  key_press (GDK_KEY_2, GDK_MOD1_MASK); /* inserts the timer prefix */
+  key_press (GDK_KEY_2, GDK_MOD1_MASK); /* window switching: no prefix */
+  g_assert_cmpstr (entry_text (), ==, "?");
+  key_press (GDK_KEY_5, GDK_MOD1_MASK); /* inserts the timer prefix */
   g_assert_cmpstr (entry_text (), ==, "t ");
   g_assert_true (gtk_widget_get_visible (win));
+  nut_launcher_set_text (l, "t 5m");
   key_press (GDK_KEY_9, GDK_MOD1_MASK); /* no such row */
   g_assert_true (gtk_widget_get_visible (win));
   nut_launcher_hide (l);
   key_press (GDK_KEY_Return, 0); /* harmless while hidden */
+}
+
+static GtkWidget *
+footer (void)
+{
+  GList *labels = NULL;
+  GList *stack = g_list_prepend (NULL, win);
+  GtkWidget *found = NULL;
+  while (stack)
+    {
+      GtkWidget *w = stack->data;
+      stack = g_list_delete_link (stack, stack);
+      if (GTK_IS_LABEL (w) && gtk_style_context_has_class (gtk_widget_get_style_context (w), "nut-footer"))
+        found = w;
+      else if (GTK_IS_CONTAINER (w))
+        {
+          GList *c = gtk_container_get_children (GTK_CONTAINER (w));
+          stack = g_list_concat (c, stack);
+        }
+    }
+  g_list_free (labels);
+  g_assert_nonnull (found);
+  return found;
+}
+
+static gboolean
+footer_shows (const char *text)
+{
+  GtkWidget *f = footer ();
+  return gtk_widget_get_visible (f) && strstr (gtk_label_get_text (GTK_LABEL (f)), text);
+}
+
+/* The help: one row per feature, most used first; it scrolls past nine
+ * rows; Enter shows the feature's own examples, which do nothing on Enter. */
+static void
+test_help (void)
+{
+  open_popup ();
+  nut_launcher_set_text (l, "?");
+  int n = n_rows ();
+  g_assert_cmpint (n, >, 9); /* nothing dropped */
+  g_assert_true (row_has (0, "Apps and files"));
+  g_assert_true (row_has (0, "Alt+1"));
+  g_assert_false (row_has (9, "Alt+"));
+  g_assert_true (footer_shows ("Esc"));
+  for (int i = 0; i < n; i++) /* the key hints left the list */
+    g_assert_false (row_has (i, "Esc"));
+
+  /* the help is as tall as nine rows and scrolls to the selection */
+  GtkWidget *sw = gtk_widget_get_ancestor (list, GTK_TYPE_SCROLLED_WINDOW);
+  GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (sw));
+  spin (100);
+  g_assert_cmpfloat (gtk_adjustment_get_upper (adj), >, gtk_adjustment_get_page_size (adj));
+  g_assert_cmpfloat (gtk_adjustment_get_value (adj), ==, 0);
+  key_press (GDK_KEY_Up, 0); /* wraps to the last row */
+  spin (50);
+  g_assert_cmpint (selected (), ==, n - 1);
+  g_assert_cmpfloat (gtk_adjustment_get_value (adj) + gtk_adjustment_get_page_size (adj), >=,
+                     gtk_adjustment_get_upper (adj) - 1);
+  key_press (GDK_KEY_Down, 0);
+  spin (50);
+  g_assert_cmpfloat (gtk_adjustment_get_value (adj), ==, 0);
+
+  /* every row with a prefix leads to rows that explain it */
+  static const struct { const char *row, *text, *footer; } go[] = {
+    { "Web search", "Type what to search for", NULL },
+    { "Quick links", "gh words", "Enter: use the link" },
+    { "Timer", "Examples: t 5m", NULL },
+    { "Calculator", "Examples: 1+2*3", NULL },
+    { "Clipboard history", "", "Shift+Delete" },
+    { "Emoji", "", NULL },
+    { "shell command", "Type a command", "Shift+Enter" },
+    { "by path", "", "Tab: complete" },
+  };
+  GPtrArray *a = nut_links_new_array ();
+  g_ptr_array_add (a, nut_link_new ("gh", "GitHub", NUT_LINK_URL, "https://github.com/search?q=%s"));
+  g_assert_true (nut_links_save (a));
+  g_ptr_array_unref (a);
+  for (guint k = 0; k < G_N_ELEMENTS (go); k++)
+    {
+      nut_launcher_set_text (l, "?");
+      int row = -1;
+      for (int i = 0; i < n_rows () && row < 0; i++)
+        if (row_has (i, go[k].row))
+          row = i;
+      g_assert_cmpint (row, >=, 0);
+      while (selected () != row)
+        key_press (GDK_KEY_Down, 0);
+      key_press (GDK_KEY_Return, 0);
+      g_assert_true (gtk_widget_get_visible (win));
+      g_assert_cmpstr (entry_text (), !=, "?");
+      if (n_rows () < 1)
+        g_error ("%s: no rows for “%s”", go[k].row, entry_text ());
+      g_assert_true (row_has (0, go[k].text));
+      if (go[k].footer)
+        g_assert_true (footer_shows (go[k].footer));
+      if (*go[k].text)
+        {
+          key_press (GDK_KEY_Return, 0); /* an example row: stays */
+          g_assert_true (gtk_widget_get_visible (win));
+        }
+    }
+
+  /* ordinary results have no key hints and do not scroll */
+  nut_launcher_set_text (l, "zzzz qqqq");
+  spin (100);
+  g_assert_false (gtk_widget_get_visible (footer ()));
+  g_assert_cmpfloat (gtk_adjustment_get_upper (adj), <=, gtk_adjustment_get_page_size (adj));
+  /* no empty space below the rows */
+  g_assert_cmpint (gtk_widget_get_allocated_height (sw), <=, gtk_widget_get_allocated_height (list) + 1);
+  nut_launcher_set_text (l, "links");
+  spin (100);
+  g_assert_cmpint (gtk_widget_get_allocated_height (sw), <=, gtk_widget_get_allocated_height (list) + 1);
+  nut_launcher_set_text (l, "");
+  g_assert_false (gtk_widget_get_visible (footer ()));
+  nut_launcher_hide (l);
 }
 
 /* Enter, arrows and Esc belong to the input method while it is composing. */
@@ -299,6 +418,7 @@ test_random_input (void)
   static const char *parts[] = {
     "t ", "e ", "cb ", "?", ">", "/", "~", "=", " ", "1", "+", "(", "fire", "絵文字", "タイマー", "help",
     "あ", "漢字", "🔥", ".com", "http://", "%s", "<b>", "&", "\t", "5m", "15:30", "ｶﾞ", "\u202e", "\u0301",
+    "links", "リンク", "? ",
   };
   open_popup ();
   nut_launcher_set_text (l, "");
@@ -313,7 +433,8 @@ test_random_input (void)
       for (int k = g_test_rand_int_range (1, 7); k > 0; k--)
         g_string_append (s, parts[g_test_rand_int_range (0, G_N_ELEMENTS (parts))]);
       nut_launcher_set_text (l, s->str);
-      g_assert_cmpint (n_rows (), <=, 9);
+      if (n_rows () > 9) /* only the lists that scroll */
+        g_assert_true (row_has (0, "Apps and files") || row_has (0, "Quick link"));
       key_press (GDK_KEY_Down, 0);
       if (i % 10 == 0)
         {
@@ -766,7 +887,20 @@ test_links_launcher (void)
   for (int i = 0; i < n_rows (); i++)
     listed |= row_has (i, "gh, mk");
   g_assert_true (listed);
-  g_assert_cmpint (n_rows (), <=, 9);
+
+  /* "links" lists them; Enter puts the keyword into the box */
+  nut_launcher_set_text (l, "links");
+  g_assert_cmpint (n_rows (), ==, 2);
+  g_assert_true (row_has (0, "gh words  GitHub"));
+  g_assert_true (row_has (1, "mk words  Make a file"));
+  nut_launcher_set_text (l, "links make");
+  g_assert_cmpint (n_rows (), ==, 1);
+  key_press (GDK_KEY_Return, 0);
+  g_assert_cmpstr (entry_text (), ==, "mk ");
+  nut_launcher_set_text (l, "links zzz");
+  g_assert_true (row_has (0, "No matching quick link"));
+  key_press (GDK_KEY_Return, 0);
+  g_assert_true (gtk_widget_get_visible (win));
   nut_launcher_hide (l);
   g_free (out);
 }
@@ -976,6 +1110,7 @@ main (int argc, char **argv)
   g_test_add_func ("/ui/open-close", test_open_close);
   g_test_add_func ("/ui/focus-out", test_focus_out);
   g_test_add_func ("/ui/keys", test_keys);
+  g_test_add_func ("/ui/help", test_help);
   g_test_add_func ("/ui/composing", test_composing);
   g_test_add_func ("/ui/system-actions", test_system_actions);
   g_test_add_func ("/ui/copy-results", test_copy_results);

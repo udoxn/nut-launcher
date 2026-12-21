@@ -157,7 +157,8 @@ nut_links_shutdown (void)
 gboolean
 nut_link_keyword_ok (const char *kw, GPtrArray *others, const char **why)
 {
-  static const char *reserved[] = { "t", "e", "cb", "timer", "emoji", "help", "タイマー", "絵文字", "えもじ", "ヘルプ", "へるぷ", NULL };
+  static const char *reserved[] = { "t", "e", "cb", "timer", "emoji", "help", "links",
+                                    "タイマー", "絵文字", "えもじ", "ヘルプ", "へるぷ", "リンク", NULL };
   const char *msg = NULL;
   if (!kw || !*kw)
     msg = _("Enter a keyword");
@@ -309,6 +310,51 @@ nut_links_search (const char *needle, GPtrArray *out)
       g_free (key);
       g_ptr_array_add (out, make_result (k, NULL, s));
     }
+}
+
+/* "links [filter]": every quick link, for looking them up. Enter puts
+ * "kw " into the box. */
+void
+nut_links_list (const char *filter, GPtrArray *out)
+{
+  load ();
+  char *needle = nut_fold (filter ? filter : "");
+  g_strstrip (needle);
+  for (guint i = 0; i < links->len; i++)
+    {
+      NutLink *k = links->pdata[i];
+      if (*needle)
+        {
+          char *fk = nut_fold (k->keyword), *fn = nut_fold (k->name);
+          gboolean hit = g_str_has_prefix (fk, needle) || nut_match (fn, needle, TRUE) > 0;
+          g_free (fk);
+          g_free (fn);
+          if (!hit)
+            continue;
+        }
+      GIcon *ic = g_themed_icon_new_with_default_fallbacks (k->type == NUT_LINK_URL ? "web-browser"
+                                                                                     : "utilities-terminal");
+      /* TRANSLATORS: a quick link in the list: keyword, then its name */
+      char *title = nut_link_takes_words (k) ? g_strdup_printf (_("%s words  %s"), k->keyword, k->name)
+                                             : g_strdup_printf ("%s  %s", k->keyword, k->name);
+      char *sub = k->type == NUT_LINK_TERMINAL ? g_strdup_printf (_("%s · in a terminal"), k->target)
+                                               : g_strdup (k->target);
+      char *data = g_strconcat ("ins:", k->keyword, " ", NULL);
+      g_ptr_array_add (out, nut_result_new (NUT_KIND_LINK, 0, title, sub, ic, data));
+      g_free (data);
+      g_free (sub);
+      g_free (title);
+      g_object_unref (ic);
+    }
+  if (out->len == 0)
+    {
+      GIcon *ic = g_themed_icon_new_with_default_fallbacks ("web-browser");
+      g_ptr_array_add (out, nut_result_new (NUT_KIND_LINK, 0,
+                                            links->len ? _("No matching quick link") : _("No quick links yet"),
+                                            _("Add them in Properties → Edit quick links…"), ic, NULL));
+      g_object_unref (ic);
+    }
+  g_free (needle);
 }
 
 /* "gh, yt, w, …" for the help */

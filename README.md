@@ -34,7 +34,7 @@ To uninstall, remove the item from the panel (this also removes the shortcut), t
 
 ## Usage
 
-Type `?` in the launcher to see every command. Pressing Enter on a help row puts that command into the search box.
+Type `?` in the launcher to see every feature, one per row, the most used first (the list scrolls; Alt+1–9 picks one of the first nine). Pressing Enter on a help row puts that command into the search box and shows its examples; the keys of the current mode are listed at the bottom.
 
 | Input | Action |
 |---|---|
@@ -43,7 +43,7 @@ Type `?` in the launcher to see every command. Pressing Enter on a help row puts
 | `example.com` | Open the URL |
 | `>command` | Run a shell command in the background; a notification appears if it fails (Shift+Enter runs it in a terminal) |
 | `?text` | Web search |
-| `gh text`, `yt text`, `man ls` | Quick links: your own keywords for searching a site or running a command |
+| `gh text`, `yt text`, `man ls` | Quick links: your own keywords for searching a site or running a command. `links` lists them |
 | `~/`, `/` | Open a path (Tab completes) |
 | `t 5m`, `t 1h30m meeting`, `t 15:30` | Start a timer (up to 5 at once). A bare number means minutes. `t ` alone lists running timers; Enter cancels one |
 | `e text` | Search emoji by name or keyword (`e fire`, `e heart`). Enter copies it; `e ` alone lists your most used |
@@ -59,7 +59,7 @@ Open windows appear in normal results (matched by title and WM_CLASS). Enter bri
 
 ### Quick links
 
-Keywords of your own: `gh nut-launcher` searches GitHub, `man ls` opens the manual in a terminal. Each one is a URL or a command in which `%s` is replaced with the words typed after the keyword (URL-escaped, or passed to the command as one quoted argument); without `%s` the keyword alone opens it. Typing a keyword or a link's name also offers it among the normal results. Edit them in Properties → "Edit quick links…" (keywords of the built-in commands such as `t`, `e` or `cb` are refused). They are stored in `~/.config/nut-launcher/quicklinks.ini`; GitHub, YouTube, Wikipedia, Debian packages and `man` are there as examples until you change them.
+Keywords of your own: `gh nut-launcher` searches GitHub, `man ls` opens the manual in a terminal. Each one is a URL or a command in which `%s` is replaced with the words typed after the keyword (URL-escaped, or passed to the command as one quoted argument); without `%s` the keyword alone opens it. Typing a keyword or a link's name also offers it among the normal results. Edit them in Properties → "Edit quick links…" (keywords of the built-in commands such as `t`, `e`, `cb` or `links` are refused). Type `links` to see them all. They are stored in `~/.config/nut-launcher/quicklinks.ini`; GitHub, YouTube, Wikipedia, Debian packages and `man` are there as examples until you change them.
 
 ### Timers
 

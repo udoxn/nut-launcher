@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: nut-launcher\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 18:10+0900\n"
+"POT-Creation-Date: 2026-12-21 20:49+0900\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -79,179 +79,252 @@ msgstr ""
 msgid "Frequently used emoji will be listed here"
 msgstr ""
 
-#: src/launcher.c:67
+#: src/launcher.c:74
 msgid "Calculator"
 msgstr ""
 
-#: src/launcher.c:68
+#: src/launcher.c:75
 msgid "Application"
 msgstr ""
 
-#: src/launcher.c:69
+#: src/launcher.c:76
 msgid "System"
 msgstr ""
 
-#: src/launcher.c:70
+#: src/launcher.c:77
 msgid "URL"
 msgstr ""
 
-#: src/launcher.c:71
+#: src/launcher.c:78
 msgid "File"
 msgstr ""
 
-#: src/launcher.c:72
+#: src/launcher.c:79
 msgid "Folder"
 msgstr ""
 
-#: src/launcher.c:73 src/linkedit.c:21
+#: src/launcher.c:80 src/linkedit.c:21
 msgid "Command"
 msgstr ""
 
-#: src/launcher.c:74
+#: src/launcher.c:81
 msgid "Web"
 msgstr ""
 
-#: src/launcher.c:75
+#: src/launcher.c:82
 msgid "Window"
 msgstr ""
 
-#: src/launcher.c:76
+#: src/launcher.c:83
 msgid "Clipboard"
 msgstr ""
 
-#: src/launcher.c:77 src/timerwin.c:119
+#: src/launcher.c:84 src/timerwin.c:119
 msgid "Timer"
 msgstr ""
 
-#: src/launcher.c:78
+#: src/launcher.c:85
 msgid "Help"
 msgstr ""
 
-#: src/launcher.c:79
+#: src/launcher.c:86
 msgid "Emoji"
 msgstr ""
 
-#: src/launcher.c:80
+#: src/launcher.c:87
 msgid "Quick link"
 msgstr ""
 
-#: src/launcher.c:127
+#: src/launcher.c:134
 msgid "Lock Screen"
 msgstr ""
 
-#: src/launcher.c:129
+#: src/launcher.c:136
 msgid "Log Out / Restart / Shut Down / Suspend…"
 msgstr ""
 
-#: src/launcher.c:161
+#: src/launcher.c:168
 #, c-format
 msgid "Search the web for “%s”"
 msgstr ""
 
-#: src/launcher.c:189
+#: src/launcher.c:210
 msgid "Enter: run / Shift+Enter: run in a terminal"
 msgstr ""
 
-#: src/launcher.c:254
-msgid "Clipboard history is disabled (enable it in Properties)"
+#: src/launcher.c:217
+msgid "Type a command, e.g. >xdg-open . or >make -C ~/src"
 msgstr ""
 
-#: src/launcher.c:255
-msgid "No matching history"
+#: src/launcher.c:218
+msgid "Runs in the background; you get a notification if it fails"
 msgstr ""
 
-#: src/launcher.c:256
-msgid "No history yet"
-msgstr ""
-
-#: src/launcher.c:268
-msgid "search terms  Apps, windows, files, URLs"
-msgstr ""
-
-#: src/launcher.c:269
-msgid "Just type. Enter on an open window switches to it"
-msgstr ""
-
-#: src/launcher.c:270
-msgid "t 5m  Timer"
-msgstr ""
-
-#: src/launcher.c:271
-msgid "t 1h30m meeting · t 15:30 · t 25 = 25 min · “t ” lists timers"
-msgstr ""
-
-#: src/launcher.c:273
-msgid "e text  Emoji"
-msgstr ""
-
-#: src/launcher.c:274
-msgid "Search emoji by name or keyword · Enter copies it"
-msgstr ""
-
-#: src/launcher.c:275
-msgid "cb text  Clipboard history"
-msgstr ""
-
-#: src/launcher.c:276
-msgid "Enter copies / Shift+Delete removes from history"
-msgstr ""
-
-#: src/launcher.c:277
-msgid "1+2*3  Calculator"
-msgstr ""
-
-#: src/launcher.c:278
-msgid "sqrt(2), 2^10, =pi (= forces it) · Enter copies the result"
-msgstr ""
-
-#: src/launcher.c:280
-msgid ">command  Run a shell command"
-msgstr ""
-
-#: src/launcher.c:281
-msgid "Enter runs / Shift+Enter runs in a terminal"
+#: src/launcher.c:222
+msgid "Enter: run · Shift+Enter: run in a terminal (the window stays open)"
 msgstr ""
 
 #: src/launcher.c:282
-msgid "~/ or /  Open a path"
+msgid "Enter: copy · Shift+Delete: remove from the history · newest first"
 msgstr ""
 
-#: src/launcher.c:283
-msgid "Tab completes / Ctrl+Enter opens the parent folder"
-msgstr ""
-
-#: src/launcher.c:284
-msgid "?text  Web search · Quick links"
+#: src/launcher.c:286
+msgid "Clipboard history is disabled (enable it in Properties)"
 msgstr ""
 
 #: src/launcher.c:287
-msgid "Keys"
+msgid "No matching history"
 msgstr ""
 
 #: src/launcher.c:288
+msgid "No history yet"
+msgstr ""
+
+#: src/launcher.c:306
 msgid ""
-"↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"
+"Enter: use the link · Type a keyword and the words, e.g. “gh nut-launcher”"
+msgstr ""
+
+#: src/launcher.c:317
+msgid "search terms  Apps and files"
+msgstr ""
+
+#: src/launcher.c:318
+msgid "Just type · Lock Screen and Log Out are found too"
+msgstr ""
+
+#: src/launcher.c:319
+msgid "window title  Switch windows"
+msgstr ""
+
+#: src/launcher.c:320
+msgid "Open windows are found by their title · Enter brings one to the front"
+msgstr ""
+
+#: src/launcher.c:322
+msgid "?text  Web search"
+msgstr ""
+
+#: src/launcher.c:323
+msgid "keyword text  Quick links"
+msgstr ""
+
+#: src/launcher.c:324
+msgid "t 5m  Timer"
+msgstr ""
+
+#: src/launcher.c:325
+msgid "A small countdown window appears at the top right"
+msgstr ""
+
+#: src/launcher.c:326
+msgid "1+2*3  Calculator"
+msgstr ""
+
+#: src/launcher.c:326
+msgid "Enter copies the result"
+msgstr ""
+
+#: src/launcher.c:327
+msgid "cb text  Clipboard history"
+msgstr ""
+
+#: src/launcher.c:327
+msgid "Copied texts, newest first"
+msgstr ""
+
+#: src/launcher.c:328
+msgid "e text  Emoji"
+msgstr ""
+
+#: src/launcher.c:328
+msgid "Find an emoji by name and copy it"
+msgstr ""
+
+#: src/launcher.c:329
+msgid ">command  Run a shell command"
+msgstr ""
+
+#: src/launcher.c:330
+msgid "In the background, or in a terminal with Shift+Enter"
+msgstr ""
+
+#: src/launcher.c:331
+msgid "~/ or /  Open a file or folder by path"
+msgstr ""
+
+#: src/launcher.c:331
+msgid "Tab completes the name"
+msgstr ""
+
+#: src/launcher.c:332
+msgid "example.com  Open a website"
+msgstr ""
+
+#: src/launcher.c:332
+msgid "Type an address to open it in the browser"
+msgstr ""
+
+#. TRANSLATORS: %s is the search site, e.g. "google.com"
+#: src/launcher.c:343
+#, c-format
+msgid "Searches %s · also the last row of every search"
 msgstr ""
 
 #. TRANSLATORS: %s lists the quick link keywords, e.g. "gh, yt, w"
-#: src/launcher.c:299
+#: src/launcher.c:350
 #, c-format
-msgid "Quick links: %s · Both are set in Properties"
+msgid "%s · Enter lists them"
 msgstr ""
 
-#: src/launcher.c:338
+#: src/launcher.c:359
+msgid ""
+"↑↓ Tab: select · Enter: show how to use it · Alt+1–9: pick a row · Esc: close"
+msgstr ""
+
+#: src/launcher.c:376
+#, c-format
+msgid "Searches %s · Change the site in Properties"
+msgstr ""
+
+#: src/launcher.c:378
+msgid "Type what to search for, e.g. “? weather tokyo”"
+msgstr ""
+
+#: src/launcher.c:390
+msgid ""
+"Tab: complete the name · Enter: open · Ctrl+Enter: open the folder it is in"
+msgstr ""
+
+#: src/launcher.c:396
+msgid "Nothing here matches"
+msgstr ""
+
+#: src/launcher.c:397
+msgid "Type a path, e.g. ~/Documents/ or /etc/"
+msgstr ""
+
+#: src/launcher.c:407
+msgid "Examples: 1+2*3 · (4+5)/2 · 2^10 · 17%5 · sqrt(2) · sin(pi/2)"
+msgstr ""
+
+#: src/launcher.c:408
+msgid "Just type a calculation · Start with = to force it, e.g. =pi"
+msgstr ""
+
+#: src/launcher.c:422
 msgid "Enter: copy to clipboard"
 msgstr ""
 
-#: src/launcher.c:348
+#: src/launcher.c:432
 msgid "Open in browser"
 msgstr ""
 
-#: src/launcher.c:1030
+#: src/launcher.c:1149
 msgid "Search  ( ? for help )"
 msgstr ""
 
-#: src/launcher.c:1262
+#: src/launcher.c:1393
 msgid "Properties"
 msgstr ""
 
@@ -275,15 +348,15 @@ msgstr ""
 msgid "Enter a keyword, a name and a URL or command"
 msgstr ""
 
-#: src/linkedit.c:171
+#: src/linkedit.c:172
 msgid "Quick links"
 msgstr ""
 
-#: src/linkedit.c:172 src/plugin.c:522
+#: src/linkedit.c:173 src/plugin.c:522
 msgid "_Close"
 msgstr ""
 
-#: src/linkedit.c:183
+#: src/linkedit.c:184
 #, no-c-format
 msgid ""
 "Type the keyword and then the words in the launcher, e.g. “gh nut-launcher”. "
@@ -291,27 +364,27 @@ msgid ""
 "keyword alone opens it."
 msgstr ""
 
-#: src/linkedit.c:203
+#: src/linkedit.c:204
 msgid "Keyword"
 msgstr ""
 
-#: src/linkedit.c:204
+#: src/linkedit.c:205
 msgid "Name"
 msgstr ""
 
-#: src/linkedit.c:213
+#: src/linkedit.c:214
 msgid "Type"
 msgstr ""
 
-#: src/linkedit.c:216
+#: src/linkedit.c:218
 msgid "URL or command"
 msgstr ""
 
-#: src/linkedit.c:225
+#: src/linkedit.c:227
 msgid "_Add"
 msgstr ""
 
-#: src/linkedit.c:226
+#: src/linkedit.c:228
 msgid "_Remove"
 msgstr ""
 
@@ -323,53 +396,71 @@ msgstr ""
 msgid "Manual page"
 msgstr ""
 
-#: src/links.c:163
+#: src/links.c:164
 msgid "Enter a keyword"
 msgstr ""
 
-#: src/links.c:165
+#: src/links.c:166
 msgid "A keyword is one word without spaces or [ ] ="
 msgstr ""
 
-#: src/links.c:167
+#: src/links.c:168
 msgid "A keyword cannot start with ? > / ~ ="
 msgstr ""
 
-#: src/links.c:175
+#: src/links.c:176
 msgid "This keyword is used by a built-in command"
 msgstr ""
 
-#: src/links.c:182
+#: src/links.c:183
 msgid "This keyword is already used"
 msgstr ""
 
-#: src/links.c:224
+#: src/links.c:225
 #, c-format
 msgid "Quick link · type “%s ” and then the words"
 msgstr ""
 
-#: src/links.c:230
+#: src/links.c:231
 msgid "Type the words to use"
-msgstr ""
-
-#: src/links.c:237
-#, c-format
-msgid "Search %s for “%s”"
 msgstr ""
 
 #: src/links.c:238
 #, c-format
-msgid "Open %s"
+msgid "Search %s for “%s”"
 msgstr ""
 
-#: src/links.c:240
+#: src/links.c:239
 #, c-format
-msgid "Run %s"
+msgid "Open %s"
 msgstr ""
 
 #: src/links.c:241
 #, c-format
+msgid "Run %s"
+msgstr ""
+
+#: src/links.c:242 src/links.c:340
+#, c-format
 msgid "%s · in a terminal"
+msgstr ""
+
+#. TRANSLATORS: a quick link in the list: keyword, then its name
+#: src/links.c:338
+#, c-format
+msgid "%s words  %s"
+msgstr ""
+
+#: src/links.c:353
+msgid "No matching quick link"
+msgstr ""
+
+#: src/links.c:353
+msgid "No quick links yet"
+msgstr ""
+
+#: src/links.c:354
+msgid "Add them in Properties → Edit quick links…"
 msgstr ""
 
 #: src/plugin.c:111

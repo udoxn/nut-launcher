@@ -1236,7 +1236,7 @@ static void
 test_links_keywords (void)
 {
   const char *good[] = { "gh", "w", "日本", "a-b", "x1", "tt", "ee", "cbx" };
-  const char *bad[] = { "", "t", "T", "e", "cb", "CB", "timer", "Emoji", "help", "タイマー", "絵文字", "へるぷ",
+  const char *bad[] = { "", "t", "T", "e", "cb", "CB", "timer", "Emoji", "help", "Links", "タイマー", "絵文字", "へるぷ", "リンク",
                         "a b", "a\tb", "[x]", "a=b", "?w", ">x", "/x", "~x", "=x", "abcdefghijklmnopqrstu" };
   for (guint i = 0; i < G_N_ELEMENTS (good); i++)
     if (!nut_link_keyword_ok (good[i], NULL, NULL))

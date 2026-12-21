@@ -103,6 +103,7 @@ char      *nut_link_expand       (const NutLink *k, const char *words);
 gboolean   nut_links_query       (const char *input, GPtrArray *out);
 void       nut_links_search      (const char *needle, GPtrArray *out);
 char      *nut_links_keywords    (void);
+void       nut_links_list        (const char *filter, GPtrArray *out);
 GtkWidget *nut_links_editor_new  (GtkWindow *parent);   /* linkedit.c */
 
 /* calc.c ----------------------------------------------------------------- */

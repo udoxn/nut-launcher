@@ -16,7 +16,9 @@ struct _NutLauncher {
   GtkWidget *entry;
   GtkWidget *placeholder;
   GtkWidget *sep;
+  GtkWidget *scroll;      /* holds the list; scrolls only for the help */
   GtkWidget *list;
+  GtkWidget *footer;      /* key hints for the current mode */
   GPtrArray *results;     /* NutResult, in display order */
   char      *web_tmpl;
   gint64     shown_at;
@@ -26,8 +28,11 @@ struct _NutLauncher {
   gboolean   composing;    /* input method has uncommitted text */
   gboolean   path_mode;
   gboolean   timer_mode;
+  gboolean   help_mode;    /* the help scrolls instead of dropping rows */
+  const char *hint;        /* footer text for this search, translated; NULL = none */
   guint      timer_tick;   /* live countdown while the timer list is shown */
   int        fixed_h;      /* frame height with MAX_ROWS rows; 0 = not measured */
+  int        rows_h;       /* list height with MAX_ROWS rows */
   NutLauncherAction settings_cb;
   gpointer   settings_data;
 };
@@ -49,13 +54,15 @@ static const char *css =
   ".nut-timer-label { font-size: 12px; opacity: 0.75; }\n"
   ".nut-timer.paused .nut-timer-time { opacity: 0.45; }\n"
   ".nut-timer button { min-width: 24px; min-height: 24px; padding: 2px; border-radius: 6px; }\n"
-  ".nut-list, .nut-list row { background: transparent; }\n"
+  ".nut-list, .nut-list row, .nut-frame scrolledwindow, .nut-frame viewport"
+  "  { background: transparent; border: none; }\n"
   ".nut-list row { border-radius: 8px; padding: 4px 8px; }\n"
   ".nut-list row:selected { background-color: @theme_selected_bg_color; }\n"
   ".nut-list row:selected label { color: @theme_selected_fg_color; }\n"
   ".nut-title { font-size: 14px; }\n"
   ".nut-sub { font-size: 11px; opacity: 0.65; }\n"
-  ".nut-tag { font-size: 11px; opacity: 0.55; }\n";
+  ".nut-tag { font-size: 11px; opacity: 0.55; }\n"
+  ".nut-footer { font-size: 11px; opacity: 0.6; padding: 2px 8px 0 8px; }\n";
 
 /* ---------------------------------------------------------------- results */
 
@@ -165,6 +172,18 @@ add_web (NutLauncher *l, const char *raw, GPtrArray *out)
   g_free (t);
 }
 
+/* "google.com" for the help */
+static char *
+web_engine (NutLauncher *l)
+{
+  const char *t = l->web_tmpl && strstr (l->web_tmpl, "%s") ? l->web_tmpl : "https://www.google.com/search?q=%s";
+  const char *p = strstr (t, "://");
+  p = p ? p + 3 : t;
+  if (g_str_has_prefix (p, "www."))
+    p += 4;
+  return g_strndup (p, strcspn (p, "/?#"));
+}
+
 static GPtrArray *
 run_search (NutLauncher *l, const char *raw_in)
 {
@@ -172,6 +191,8 @@ run_search (NutLauncher *l, const char *raw_in)
   char *raw = g_strstrip (g_strdup (raw_in));
   l->path_mode = FALSE;
   l->timer_mode = FALSE;
+  l->help_mode = FALSE;
+  l->hint = NULL;
 
   if (!*raw)
     goto done;
@@ -189,6 +210,16 @@ run_search (NutLauncher *l, const char *raw_in)
                                                 _("Enter: run / Shift+Enter: run in a terminal"), ic, cmd));
           g_object_unref (ic);
         }
+      else
+        {
+          GIcon *ic = g_themed_icon_new_with_default_fallbacks ("utilities-terminal");
+          g_ptr_array_add (res, nut_result_new (NUT_KIND_CMD, 0,
+                                                _("Type a command, e.g. >xdg-open . or >make -C ~/src"),
+                                                _("Runs in the background; you get a notification if it fails"),
+                                                ic, NULL));
+          g_object_unref (ic);
+        }
+      l->hint = _("Enter: run · Shift+Enter: run in a terminal (the window stays open)");
       goto done;
     }
 
@@ -248,6 +279,7 @@ run_search (NutLauncher *l, const char *raw_in)
       char *needle = nut_fold (g_strstrip (raw + 2));
       nut_clip_search (needle, res, MAX_ROWS);
       g_free (needle);
+      l->hint = _("Enter: copy · Shift+Delete: remove from the history · newest first");
       if (res->len == 0)
         {
           GIcon *ic = g_themed_icon_new_with_default_fallbacks ("edit-paste");
@@ -260,43 +292,62 @@ run_search (NutLauncher *l, const char *raw_in)
       goto done;
     }
 
-  /* ? / help: command reference. Enter inserts the command's prefix. */
-  if (g_str_equal (raw, "?") || g_ascii_strcasecmp (raw, "help") == 0 ||
+  /* links / リンク: every quick link */
+  {
+    const char *arg = NULL;
+    if (g_ascii_strncasecmp (raw, "links", 5) == 0 && (raw[5] == '\0' || raw[5] == ' '))
+      arg = raw + 5;
+    else if (g_str_has_prefix (raw, "リンク"))
+      arg = raw + strlen ("リンク");
+    if (arg)
+      {
+        nut_links_list (arg, res);
+        l->help_mode = TRUE; /* may be long: scroll */
+        l->hint = _("Enter: use the link · Type a keyword and the words, e.g. “gh nut-launcher”");
+        goto done;
+      }
+  }
+
+  /* ? / help: command reference, most used first. Enter inserts the
+   * command's prefix, which shows its own examples. */
+  if ((g_str_equal (raw, "?") && !strstr (raw_in, "? ")) || g_ascii_strcasecmp (raw, "help") == 0 ||
       g_str_equal (raw, "ヘルプ") || g_str_equal (raw, "へるぷ"))
     {
       static const struct { const char *title, *sub, *icon, *insert; } help[] = {
-        { N_("search terms  Apps, windows, files, URLs"),
-          N_("Just type. Enter on an open window switches to it"), "system-search", NULL },
+        { N_("search terms  Apps and files"),
+          N_("Just type · Lock Screen and Log Out are found too"), "system-search", NULL },
+        { N_("window title  Switch windows"),
+          N_("Open windows are found by their title · Enter brings one to the front"),
+          "preferences-system-windows", NULL },
+        { N_("?text  Web search"), NULL /* names the engine */, "web-browser", "? " },
+        { N_("keyword text  Quick links"), NULL /* lists the keywords */, "go-jump", "links" },
         { N_("t 5m  Timer"),
-          N_("t 1h30m meeting · t 15:30 · t 25 = 25 min · “t ” lists timers"),
-          "alarm-symbolic", "t " },
-        { N_("e text  Emoji"),
-          N_("Search emoji by name or keyword · Enter copies it"), "face-smile", "e " },
-        { N_("cb text  Clipboard history"),
-          N_("Enter copies / Shift+Delete removes from history"), "edit-paste", "cb " },
-        { N_("1+2*3  Calculator"),
-          N_("sqrt(2), 2^10, =pi (= forces it) · Enter copies the result"),
-          "accessories-calculator", "=" },
+          N_("A small countdown window appears at the top right"), "alarm-symbolic", "t " },
+        { N_("1+2*3  Calculator"), N_("Enter copies the result"), "accessories-calculator", "=" },
+        { N_("cb text  Clipboard history"), N_("Copied texts, newest first"), "edit-paste", "cb " },
+        { N_("e text  Emoji"), N_("Find an emoji by name and copy it"), "face-smile", "e " },
         { N_(">command  Run a shell command"),
-          N_("Enter runs / Shift+Enter runs in a terminal"), "utilities-terminal", ">" },
-        { N_("~/ or /  Open a path"),
-          N_("Tab completes / Ctrl+Enter opens the parent folder"), "folder", "~/" },
-        { N_("?text  Web search · Quick links"),
-          NULL, /* lists the quick link keywords, see below */
-          "web-browser", NULL },
-        { N_("Keys"),
-          N_("↑↓ / Tab / Ctrl+N,P select · Enter runs · Alt+1–9 runs a row · Esc closes"),
-          "input-keyboard", NULL },
+          N_("In the background, or in a terminal with Shift+Enter"), "utilities-terminal", ">" },
+        { N_("~/ or /  Open a file or folder by path"), N_("Tab completes the name"), "folder", "~/" },
+        { N_("example.com  Open a website"), N_("Type an address to open it in the browser"),
+          "text-html", NULL },
       };
       for (guint i = 0; i < G_N_ELEMENTS (help); i++)
         {
           GIcon *ic = g_themed_icon_new_with_default_fallbacks (help[i].icon);
           char *sub = NULL;
-          if (!help[i].sub)
+          if (!help[i].sub && help[i].insert && help[i].insert[0] == '?')
+            {
+              char *engine = web_engine (l);
+              /* TRANSLATORS: %s is the search site, e.g. "google.com" */
+              sub = g_strdup_printf (_("Searches %s · also the last row of every search"), engine);
+              g_free (engine);
+            }
+          else if (!help[i].sub)
             {
               char *kws = nut_links_keywords ();
               /* TRANSLATORS: %s lists the quick link keywords, e.g. "gh, yt, w" */
-              sub = g_strdup_printf (_("Quick links: %s · Both are set in Properties"), kws);
+              sub = g_strdup_printf (_("%s · Enter lists them"), kws);
               g_free (kws);
             }
           g_ptr_array_add (res, nut_result_new (NUT_KIND_HELP, 0, _(help[i].title),
@@ -304,6 +355,8 @@ run_search (NutLauncher *l, const char *raw_in)
           g_free (sub);
           g_object_unref (ic);
         }
+      l->help_mode = TRUE;
+      l->hint = _("↑↓ Tab: select · Enter: show how to use it · Alt+1–9: pick a row · Esc: close");
       goto done;
     }
 
@@ -314,7 +367,19 @@ run_search (NutLauncher *l, const char *raw_in)
       while (*q == ' ')
         q++;
       if (*q)
-        add_web (l, q, res);
+        {
+          add_web (l, q, res);
+          goto done;
+        }
+      /* "? " with the space: how to search */
+      char *engine = web_engine (l);
+      char *sub = g_strdup_printf (_("Searches %s · Change the site in Properties"), engine);
+      GIcon *ic = g_themed_icon_new_with_default_fallbacks ("web-browser");
+      g_ptr_array_add (res, nut_result_new (NUT_KIND_WEB, 0, _("Type what to search for, e.g. “? weather tokyo”"),
+                                            sub, ic, NULL));
+      g_object_unref (ic);
+      g_free (sub);
+      g_free (engine);
       goto done;
     }
 
@@ -322,8 +387,27 @@ run_search (NutLauncher *l, const char *raw_in)
   if (raw[0] == '/' || raw[0] == '~')
     {
       l->path_mode = TRUE;
+      l->hint = _("Tab: complete the name · Enter: open · Ctrl+Enter: open the folder it is in");
       nut_files_path_search (raw, res, MAX_ROWS);
       g_ptr_array_sort (res, cmp_results);
+      if (res->len == 0)
+        {
+          GIcon *ic = g_themed_icon_new_with_default_fallbacks ("folder");
+          g_ptr_array_add (res, nut_result_new (NUT_KIND_DIR, 0, _("Nothing here matches"),
+                                                _("Type a path, e.g. ~/Documents/ or /etc/"), ic, NULL));
+          g_object_unref (ic);
+        }
+      goto done;
+    }
+
+  if (g_str_equal (raw, "="))
+    {
+      GIcon *ic = g_themed_icon_new_with_default_fallbacks ("accessories-calculator");
+      g_ptr_array_add (res, nut_result_new (NUT_KIND_CALC, 0,
+                                            _("Examples: 1+2*3 · (4+5)/2 · 2^10 · 17%5 · sqrt(2) · sin(pi/2)"),
+                                            _("Just type a calculation · Start with = to force it, e.g. =pi"),
+                                            ic, NULL));
+      g_object_unref (ic);
       goto done;
     }
 
@@ -363,7 +447,7 @@ run_search (NutLauncher *l, const char *raw_in)
   add_web (l, raw, res);
 
 done:
-  if (res->len > MAX_ROWS) /* many timers */
+  if (res->len > MAX_ROWS && !l->help_mode) /* many timers */
     g_ptr_array_set_size (res, MAX_ROWS);
   g_free (raw);
   return res;
@@ -445,6 +529,36 @@ make_row (NutResult *r, int idx)
 
 static gboolean timer_tick (gpointer data);
 
+static gboolean
+is_composited (NutLauncher *l)
+{
+  return gdk_screen_is_composited (gtk_widget_get_screen (l->win));
+}
+
+/* The width the rows get: the frame's, less its padding and border. */
+static int
+list_width (NutLauncher *l)
+{
+  GtkStyleContext *sc = gtk_widget_get_style_context (l->frame);
+  GtkBorder pad, border;
+  gtk_style_context_get_padding (sc, gtk_style_context_get_state (sc), &pad);
+  gtk_style_context_get_border (sc, gtk_style_context_get_state (sc), &border);
+  return MAX (1, WIN_WIDTH - pad.left - pad.right - border.left - border.right);
+}
+
+/* Sizes the list's scrolled window to `h`. It cannot be left to size
+ * itself: its viewport asks for the rows' height at their narrowest, i.e.
+ * with every label wrapped, which is far too tall. */
+static void
+pin_list (NutLauncher *l, int h, gboolean scrolls)
+{
+  GtkScrolledWindow *sw = GTK_SCROLLED_WINDOW (l->scroll);
+  gtk_scrolled_window_set_policy (sw, GTK_POLICY_NEVER, scrolls ? GTK_POLICY_AUTOMATIC : GTK_POLICY_EXTERNAL);
+  gtk_scrolled_window_set_max_content_height (sw, -1); /* min may not exceed max */
+  gtk_scrolled_window_set_min_content_height (sw, h);
+  gtk_scrolled_window_set_max_content_height (sw, h);
+}
+
 static void
 refresh (NutLauncher *l)
 {
@@ -461,21 +575,30 @@ refresh (NutLauncher *l)
 
   gboolean any = res->len > 0;
   gtk_widget_set_visible (l->sep, any);
-  gtk_widget_set_visible (l->list, any);
+  gtk_widget_set_visible (l->scroll, any);
+  gtk_label_set_text (GTK_LABEL (l->footer), l->hint ? l->hint : "");
+  gtk_widget_set_visible (l->footer, any && l->hint);
 
   /* With a fixed-size window, drop rows that would not fit (wrapped rows are
-   * taller) instead of letting the window grow. */
-  int limit = l->fixed_h > 0 && gdk_screen_is_composited (gtk_widget_get_screen (l->win))
-              ? l->fixed_h : 0;
+   * taller) instead of letting the window grow. The help scrolls instead. */
+  int width = list_width (l);
+  int room = -1;
+  if (l->fixed_h > 0 && !l->help_mode && is_composited (l))
+    {
+      int rest = 0;
+      pin_list (l, 0, FALSE);
+      gtk_widget_get_preferred_height_for_width (l->frame, WIN_WIDTH, NULL, &rest);
+      room = l->fixed_h - rest;
+    }
   for (guint i = 0; i < res->len; i++)
     {
       GtkWidget *row = make_row (res->pdata[i], i);
       gtk_list_box_insert (GTK_LIST_BOX (l->list), row, -1);
-      if (limit && i > 0)
+      if (room >= 0 && i > 0)
         {
           int h = 0;
-          gtk_widget_get_preferred_height_for_width (l->frame, WIN_WIDTH, NULL, &h);
-          if (h > limit)
+          gtk_widget_get_preferred_height_for_width (l->list, width, NULL, &h);
+          if (h > room)
             {
               gtk_widget_destroy (row);
               g_ptr_array_set_size (res, i);
@@ -483,6 +606,14 @@ refresh (NutLauncher *l)
             }
         }
     }
+  int list_h = 0;
+  gtk_widget_get_preferred_height_for_width (l->list, width, NULL, &list_h);
+  if (l->help_mode && l->rows_h > 0 && list_h > l->rows_h)
+    pin_list (l, l->rows_h, TRUE);
+  else
+    pin_list (l, list_h, FALSE);
+  gtk_adjustment_set_value (gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (l->scroll)), 0);
+
   if (any)
     gtk_list_box_select_row (GTK_LIST_BOX (l->list),
                              gtk_list_box_get_row_at_index (GTK_LIST_BOX (l->list), 0));
@@ -528,6 +659,14 @@ move_selection (NutLauncher *l, int delta)
   i = ((i < 0 ? 0 : i + delta) % n + n) % n;
   GtkListBoxRow *row = gtk_list_box_get_row_at_index (GTK_LIST_BOX (l->list), i);
   gtk_list_box_select_row (GTK_LIST_BOX (l->list), row);
+
+  /* keep it visible when the list scrolls */
+  int x = 0, y = 0;
+  if (gtk_widget_translate_coordinates (GTK_WIDGET (row), l->list, 0, 0, &x, &y))
+    {
+      GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (l->scroll));
+      gtk_adjustment_clamp_page (adj, y, y + gtk_widget_get_allocated_height (GTK_WIDGET (row)));
+    }
 }
 
 /* --------------------------------------------------------------- actions */
@@ -588,6 +727,8 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
         break;
       }
     case NUT_KIND_CALC:
+      if (!r->data)
+        return; /* examples */
       gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_CLIPBOARD), r->data, -1);
       gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_PRIMARY), r->data, -1);
       break;
@@ -599,6 +740,8 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
       break;
     case NUT_KIND_FILE:
     case NUT_KIND_DIR:
+      if (!r->data)
+        return; /* nothing found */
       if (ctrl)
         {
           char *dir = g_path_get_dirname (r->data);
@@ -609,6 +752,8 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
         open_path (l, r->data);
       break;
     case NUT_KIND_CMD:
+      if (!r->data)
+        return; /* examples */
       nut_cmd_run (r->data, shift ? NUT_CMD_TERMINAL : NUT_CMD_NOTIFY);
       break;
     case NUT_KIND_WINDOW:
@@ -672,6 +817,8 @@ activate (NutLauncher *l, int idx, GdkModifierType mods)
       gtk_clipboard_set_text (gtk_clipboard_get (GDK_SELECTION_CLIPBOARD), r->data, -1);
       break;
     case NUT_KIND_WEB:
+      if (!r->data)
+        return; /* how to search */
       {
         char *q = g_uri_escape_string (r->data, NULL, FALSE);
         const char *tmpl = l->web_tmpl && strstr (l->web_tmpl, "%s") ? l->web_tmpl
@@ -694,7 +841,7 @@ complete_path (NutLauncher *l)
   if (i < 0)
     return;
   NutResult *r = l->results->pdata[i];
-  if (r->kind != NUT_KIND_FILE && r->kind != NUT_KIND_DIR)
+  if ((r->kind != NUT_KIND_FILE && r->kind != NUT_KIND_DIR) || !r->data)
     return;
   char *t = g_strconcat (r->data, r->kind == NUT_KIND_DIR ? "/" : "", NULL);
   const char *home = g_get_home_dir ();
@@ -888,12 +1035,6 @@ on_delete (GtkWidget *w, GdkEvent *ev, NutLauncher *l)
  * rows) so the entry never moves while results change; the window shape is
  * clipped to the visible frame so the empty part is neither drawn, blurred
  * by the compositor, nor clickable. Without one we fall back to shrink-to-fit. */
-static gboolean
-is_composited (NutLauncher *l)
-{
-  return gdk_screen_is_composited (gtk_widget_get_screen (l->win));
-}
-
 static void
 measure_fixed_height (NutLauncher *l)
 {
@@ -901,9 +1042,13 @@ measure_fixed_height (NutLauncher *l)
     return;
   NutResult *sample = nut_result_new (NUT_KIND_APP, 0, "Sample", "Sample subtitle", NULL, NULL);
   GList *children = gtk_container_get_children (GTK_CONTAINER (l->list));
-  gboolean sep_vis = gtk_widget_get_visible (l->sep), list_vis = gtk_widget_get_visible (l->list);
+  gboolean sep_vis = gtk_widget_get_visible (l->sep), list_vis = gtk_widget_get_visible (l->scroll);
+  gboolean foot_vis = gtk_widget_get_visible (l->footer);
+  char *foot = g_strdup (gtk_label_get_text (GTK_LABEL (l->footer)));
   gtk_widget_show (l->sep);
-  gtk_widget_show (l->list);
+  gtk_widget_show (l->scroll);
+  gtk_widget_show (l->footer); /* room for the key hints below the rows */
+  gtk_label_set_text (GTK_LABEL (l->footer), "Sample");
   GtkWidget *rows[MAX_ROWS];
   int have = g_list_length (children);
   for (int i = have; i < MAX_ROWS; i++)
@@ -911,16 +1056,25 @@ measure_fixed_height (NutLauncher *l)
       rows[i] = make_row (sample, i);
       gtk_list_box_insert (GTK_LIST_BOX (l->list), rows[i], -1);
     }
-  int nat = 0;
   /* labels wrap, so measure at the real width */
+  int width = list_width (l), rows_nat = 0, nat = 0;
+  gtk_widget_get_preferred_height_for_width (l->list, width, NULL, &rows_nat);
+  pin_list (l, rows_nat, FALSE);
   gtk_widget_get_preferred_height_for_width (l->frame, WIN_WIDTH, NULL, &nat);
   for (int i = have; i < MAX_ROWS; i++)
     gtk_widget_destroy (rows[i]);
+  int now = 0;
+  gtk_widget_get_preferred_height_for_width (l->list, width, NULL, &now);
+  pin_list (l, now, FALSE);
   gtk_widget_set_visible (l->sep, sep_vis);
-  gtk_widget_set_visible (l->list, list_vis);
+  gtk_widget_set_visible (l->scroll, list_vis);
+  gtk_widget_set_visible (l->footer, foot_vis);
+  gtk_label_set_text (GTK_LABEL (l->footer), foot);
+  g_free (foot);
   g_list_free (children);
   nut_result_free (sample);
   l->fixed_h = nat;
+  l->rows_h = rows_nat;
 }
 
 static void
@@ -949,6 +1103,7 @@ update_composited (GdkScreen *screen, NutLauncher *l)
     }
   else
     {
+      measure_fixed_height (l); /* the help's height */
       gtk_style_context_add_class (sc, "flat");
       gtk_widget_set_size_request (l->outer, -1, -1);
       gtk_widget_shape_combine_region (l->win, NULL);
@@ -1046,7 +1201,18 @@ nut_launcher_new (void)
   gtk_list_box_set_activate_on_single_click (GTK_LIST_BOX (l->list), TRUE);
   gtk_widget_set_can_focus (l->list, FALSE);
   gtk_style_context_add_class (gtk_widget_get_style_context (l->list), "nut-list");
-  gtk_box_pack_start (GTK_BOX (frame), l->list, FALSE, FALSE, 0);
+  l->scroll = gtk_scrolled_window_new (NULL, NULL);
+  gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (l->scroll), GTK_POLICY_NEVER, GTK_POLICY_NEVER);
+  gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (l->scroll), TRUE);
+  gtk_container_add (GTK_CONTAINER (l->scroll), l->list);
+  gtk_box_pack_start (GTK_BOX (frame), l->scroll, FALSE, FALSE, 0);
+
+  l->footer = gtk_label_new (NULL);
+  gtk_label_set_xalign (GTK_LABEL (l->footer), 0);
+  gtk_label_set_ellipsize (GTK_LABEL (l->footer), PANGO_ELLIPSIZE_END);
+  gtk_label_set_max_width_chars (GTK_LABEL (l->footer), 1); /* never widens the window */
+  gtk_style_context_add_class (gtk_widget_get_style_context (l->footer), "nut-footer");
+  gtk_box_pack_start (GTK_BOX (frame), l->footer, FALSE, FALSE, 0);
 
   g_signal_connect (l->entry, "changed", G_CALLBACK (on_changed), l);
   g_signal_connect (l->entry, "preedit-changed", G_CALLBACK (on_preedit), l);
@@ -1064,7 +1230,8 @@ nut_launcher_new (void)
   gtk_widget_show_all (l->outer);
   update_entry_icon (l->entry, l);
   gtk_widget_hide (l->sep);
-  gtk_widget_hide (l->list);
+  gtk_widget_hide (l->scroll);
+  gtk_widget_hide (l->footer);
   update_composited (screen, l);
 
   nut_history_load ();

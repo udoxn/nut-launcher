@@ -53,6 +53,7 @@ LLVMFuzzerTestOneInput (const uint8_t *data, size_t size)
       GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
       nut_links_query (s, res); /* the built-in examples: no config file in a fresh HOME */
       nut_links_search (f, res);
+      nut_links_list (s, res);
       g_ptr_array_unref (res);
     }
 
