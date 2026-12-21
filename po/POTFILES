@@ -8,5 +8,6 @@ src/i18n.c
 src/launcher.c
 src/plugin.c
 src/timer.c
+src/timerwin.c
 src/windows.c
 data/nut-launcher.desktop.in

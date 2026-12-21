@@ -1013,6 +1013,110 @@ on_timer_changed (gpointer d)
   timer_changes++;
 }
 
+static gint64
+left_of (guint id)
+{
+  for (GList *l = nut_timer_list (); l; l = l->next)
+    if (((NutTimer *) l->data)->id == id)
+      return nut_timer_remaining (l->data);
+  return -1;
+}
+
+/* At most NUT_TIMER_MAX; each can be paused, also across a restart. */
+static void
+test_timer_pause_limit (void)
+{
+  nut_timer_init (NULL, NULL);
+  guint ids[NUT_TIMER_MAX];
+  for (int i = 0; i < NUT_TIMER_MAX; i++)
+    ids[i] = nut_timer_start (g_get_real_time () + (i + 1) * 60 * SEC, (i + 1) * 60 * SEC, NULL);
+  for (int i = 0; i < NUT_TIMER_MAX; i++)
+    g_assert_cmpuint (ids[i], >, 0);
+  g_assert_cmpuint (nut_timer_start (g_get_real_time () + SEC, SEC, NULL), ==, 0);
+  g_assert_false (nut_timer_activate ("new:5m one too many"));
+  g_assert_cmpuint (nut_timer_count (), ==, NUT_TIMER_MAX);
+
+  /* the launcher says why instead of offering to start one */
+  GPtrArray *res = g_ptr_array_new_with_free_func (nut_result_free);
+  nut_timer_search ("5m", res);
+  g_assert_cmpuint (res->len, ==, 1 + NUT_TIMER_MAX);
+  g_assert_null (((NutResult *) res->pdata[0])->data);
+  g_assert_nonnull (strstr (((NutResult *) res->pdata[0])->title, "5"));
+  g_ptr_array_unref (res);
+
+  /* pause the soonest: it stops counting and moves to the end */
+  g_assert_true (nut_timer_toggle_pause (ids[0]));
+  g_assert_false (nut_timer_toggle_pause (9999));
+  gint64 frozen = left_of (ids[0]);
+  g_assert_cmpint (frozen, >, 59 * SEC);
+  g_assert_cmpint (frozen, <=, 60 * SEC);
+  g_assert_cmpuint (((NutTimer *) g_list_last (nut_timer_list ())->data)->id, ==, ids[0]);
+  g_usleep (1100 * 1000);
+  g_assert_cmpint (left_of (ids[0]), ==, frozen);
+  res = g_ptr_array_new_with_free_func (nut_result_free);
+  nut_timer_search ("", res);
+  g_assert_nonnull (strstr (((NutResult *) res->pdata[NUT_TIMER_MAX])->subtitle, "Paused"));
+  g_ptr_array_unref (res);
+
+  /* still paused after a restart, and still in creation order */
+  nut_timer_shutdown ();
+  nut_timer_init (NULL, NULL);
+  guint prev = 0;
+  for (int i = 0; i < NUT_TIMER_MAX; i++)
+    {
+      guint id = 0;
+      for (GList *l = nut_timer_list (); l; l = l->next) /* the i-th by id */
+        {
+          guint x = ((NutTimer *) l->data)->id;
+          if (x > prev && (!id || x < id))
+            id = x;
+        }
+      gint64 want = i == 0 ? frozen : (i + 1) * 60 * SEC;
+      g_assert_cmpint (left_of (id), <=, want);
+      g_assert_cmpint (left_of (id), >, want - 3 * SEC);
+      prev = id;
+    }
+  NutTimer *last = g_list_last (nut_timer_list ())->data;
+  g_assert_true (last->paused);
+  g_assert_cmpint (nut_timer_remaining (last), ==, frozen);
+  g_assert_cmpuint (nut_timer_count (), ==, NUT_TIMER_MAX);
+
+  /* resumed: counts down again from where it stopped */
+  g_assert_true (nut_timer_toggle_pause (last->id));
+  g_assert_false (last->paused);
+  g_assert_cmpint (nut_timer_remaining (last), <=, frozen);
+  g_assert_cmpint (nut_timer_remaining (last), >, frozen - SEC);
+  g_assert_cmpuint (((NutTimer *) nut_timer_list ()->data)->id, ==, last->id);
+
+  /* deleting one makes room again */
+  nut_timer_cancel (last->id);
+  g_assert_true (nut_timer_activate ("new:5m fits again"));
+  while (nut_timer_list ())
+    nut_timer_cancel (((NutTimer *) nut_timer_list ()->data)->id);
+  nut_timer_shutdown ();
+}
+
+/* A saved file with more timers than allowed keeps the first ones. */
+static void
+test_timer_restore_limit (void)
+{
+  char *store = g_build_filename (g_get_user_data_dir (), "nut-launcher", "timers.ini", NULL);
+  GString *s = g_string_new (NULL);
+  gint64 end = g_get_real_time () + 3600 * SEC;
+  for (int i = 0; i < 8; i++)
+    g_string_append_printf (s, "[timer%d]\nend=%" G_GINT64_FORMAT "\ntotal=1\nlabel=\n", i, end);
+  g_string_append (s, "[p]\nend=1\ntotal=5\npaused_left=-3\n"); /* damaged pause */
+  g_assert_true (g_file_set_contents (store, s->str, -1, NULL));
+  g_string_free (s, TRUE);
+  nut_timer_init (NULL, NULL);
+  g_assert_cmpuint (nut_timer_count (), ==, NUT_TIMER_MAX);
+  g_assert_null (((NutTimer *) nut_timer_list ()->data)->label); /* "" means none */
+  while (nut_timer_list ())
+    nut_timer_cancel (((NutTimer *) nut_timer_list ()->data)->id);
+  nut_timer_shutdown ();
+  g_free (store);
+}
+
 static void
 test_timer_run (void)
 {
@@ -1023,7 +1127,7 @@ test_timer_run (void)
 
   /* sorted by end time, saved, restored after a restart */
   nut_timer_init (on_timer_changed, NULL);
-  g_assert_null (nut_timer_status ());
+  g_assert_null (nut_timer_list ());
   g_assert_true (nut_timer_activate ("new:2h later"));
   g_assert_true (nut_timer_activate ("new:10m [odd]=\\n 日本"));
   g_assert_false (nut_timer_activate ("new:junk"));
@@ -1033,12 +1137,11 @@ test_timer_run (void)
   g_assert_cmpuint (nut_timer_count (), ==, 0);
   nut_timer_init (on_timer_changed, NULL);
   g_assert_cmpuint (nut_timer_count (), ==, 2);
-  char *s = nut_timer_status ();
+  NutTimer *first = nut_timer_list ()->data; /* soonest first */
+  char *s = nut_timer_format_remaining (nut_timer_remaining (first));
   g_assert_true (g_str_equal (s, "10:00") || g_str_equal (s, "9:59"));
   g_free (s);
-  s = nut_timer_tooltip ();
-  g_assert_nonnull (strstr (s, "[odd]=\\n 日本"));
-  g_free (s);
+  g_assert_cmpstr (first->label, ==, "[odd]=\\n 日本");
 
   /* cancelling through the result rows; the file goes with the last timer */
   for (int left = 2; left > 0; left--)
@@ -1127,6 +1230,8 @@ main (int argc, char **argv)
   g_test_add_func ("/timer/alarm", test_timer_alarm);
   g_test_add_func ("/timer/rejects", test_timer_rejects);
   g_test_add_func ("/timer/format", test_timer_format);
+  g_test_add_func ("/timer/pause-limit", test_timer_pause_limit);
+  g_test_add_func ("/timer/restore-limit", test_timer_restore_limit);
   g_test_add_func ("/match/fold", test_fold);
   g_test_add_func ("/match/order", test_match_order);
   g_test_add_func ("/match/edge", test_match_edge);

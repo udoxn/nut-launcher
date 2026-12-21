@@ -18,7 +18,7 @@ CFLAGS += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -fPIC \
 LDFLAGS += -Wl,-z,relro,-z,now -Wl,--as-needed
 
 CORE_SRC = src/match.c src/calc.c src/history.c src/apps.c src/files.c src/icon.c \
-           src/windows.c src/clip.c src/timer.c src/i18n.c src/emoji.c src/cmd.c src/launcher.c
+           src/windows.c src/clip.c src/timer.c src/i18n.c src/emoji.c src/cmd.c src/timerwin.c src/launcher.c
 CORE_OBJ = $(CORE_SRC:.c=.o)
 
 LINGUAS  = $(shell cat po/LINGUAS)

@@ -312,19 +312,153 @@ static void
 test_timer_rows (void)
 {
   nut_timer_init (NULL, NULL);
-  for (int i = 0; i < 15; i++)
+  for (int i = 0; i < NUT_TIMER_MAX; i++)
     g_assert_true (nut_timer_activate ("new:1h many"));
   open_popup ();
-  nut_launcher_set_text (l, "t ");
-  g_assert_cmpint (n_rows (), <=, 9); /* also without a compositor */
+  nut_launcher_set_text (l, "t 5m");
+  g_assert_cmpint (n_rows (), ==, 1 + NUT_TIMER_MAX);
+  g_assert_true (row_has (0, "5")); /* "up to 5 timers" */
+  key_press (GDK_KEY_Return, 0); /* nothing to start: stays open */
+  g_assert_true (gtk_widget_get_visible (win));
+  g_assert_cmpuint (nut_timer_count (), ==, NUT_TIMER_MAX);
   key_press (GDK_KEY_Down, 0);
   spin (2200); /* live countdown keeps the selection */
   g_assert_cmpint (selected (), ==, 1);
   key_press (GDK_KEY_Return, 0);
-  g_assert_cmpuint (nut_timer_count (), ==, 14);
+  g_assert_cmpuint (nut_timer_count (), ==, NUT_TIMER_MAX - 1);
   g_assert_true (gtk_widget_get_visible (win));
   nut_launcher_hide (l);
   spin (1100); /* the countdown stops with the popup */
+  while (nut_timer_list ())
+    nut_timer_cancel (((NutTimer *) nut_timer_list ()->data)->id);
+  nut_timer_shutdown ();
+}
+
+static void
+find_buttons (GtkWidget *w, gpointer list)
+{
+  if (GTK_IS_BUTTON (w))
+    *(GList **) list = g_list_append (*(GList **) list, w);
+  else if (GTK_IS_CONTAINER (w))
+    gtk_container_forall (GTK_CONTAINER (w), find_buttons, list);
+}
+
+static GtkWidget *
+timer_button (guint n, int which) /* 0 pause, 1 delete */
+{
+  GList *b = NULL;
+  find_buttons (nut_timerwin_get (n), &b);
+  g_assert_cmpuint (g_list_length (b), ==, 2);
+  GtkWidget *found = NULL;
+  for (GList *i = b; i; i = i->next) /* told apart by tooltip, not by order */
+    if ((g_strcmp0 (gtk_widget_get_tooltip_text (i->data), "Delete") == 0) == (which == 1))
+      found = i->data;
+  g_list_free (b);
+  g_assert_nonnull (found);
+  return found;
+}
+
+static gboolean
+window_text_has (GtkWidget *w, const char *text)
+{
+  GString *s = g_string_new (NULL);
+  collect_labels (w, s);
+  gboolean ok = strstr (s->str, text) != NULL;
+  g_string_free (s, TRUE);
+  return ok;
+}
+
+/* One window per timer, at the top right, stacked downwards. */
+static void
+test_timer_windows (void)
+{
+  nut_timer_init (nut_timerwin_update, NULL);
+  nut_timerwin_update (NULL);
+  g_assert_null (nut_timerwin_get (0));
+
+  g_assert_true (nut_timer_activate ("new:10m first"));
+  g_assert_true (nut_timer_activate ("new:2m second"));
+  g_assert_true (nut_timer_activate ("new:1h"));
+  spin (300);
+  GdkRectangle wa;
+  gdk_monitor_get_workarea (gdk_display_get_primary_monitor (gdk_display_get_default ())
+                            ? gdk_display_get_primary_monitor (gdk_display_get_default ())
+                            : gdk_display_get_monitor (gdk_display_get_default (), 0), &wa);
+  int prev_y = -1, x0 = -1;
+  for (guint i = 0; i < 3; i++)
+    {
+      GtkWidget *w = nut_timerwin_get (i);
+      g_assert_nonnull (w);
+      g_assert_true (gtk_widget_get_visible (w));
+      g_assert_false (gtk_window_get_accept_focus (GTK_WINDOW (w)));
+      int x, y, width, height;
+      gtk_window_get_position (GTK_WINDOW (w), &x, &y);
+      gtk_window_get_size (GTK_WINDOW (w), &width, &height);
+      g_assert_cmpint (width, <=, 300);  /* small */
+      g_assert_cmpint (height, <=, 50);
+      g_assert_cmpint (x + width, >, wa.x + wa.width - 40); /* right edge */
+      if (x0 >= 0)
+        g_assert_cmpint (x, ==, x0);
+      g_assert_cmpint (y, >, prev_y);    /* below the previous one */
+      x0 = x;
+      prev_y = y + height - 1;
+    }
+  g_assert_null (nut_timerwin_get (3));
+  /* creation order, not end time */
+  g_assert_true (window_text_has (nut_timerwin_get (0), "first"));
+  g_assert_true (window_text_has (nut_timerwin_get (1), "second"));
+  g_assert_true (window_text_has (nut_timerwin_get (2), "Timer"));
+  g_assert_true (window_text_has (nut_timerwin_get (1), "2:00") || window_text_has (nut_timerwin_get (1), "1:59"));
+
+  /* pause and resume from the window */
+  gtk_button_clicked (GTK_BUTTON (timer_button (1, 0)));
+  NutTimer *second = g_list_last (nut_timer_list ())->data;
+  g_assert_cmpstr (second->label, ==, "second");
+  g_assert_true (second->paused);
+  spin (1200);
+  char *frozen = nut_timer_format_remaining (nut_timer_remaining (second));
+  g_assert_true (window_text_has (nut_timerwin_get (1), frozen));
+  g_free (frozen);
+  gtk_button_clicked (GTK_BUTTON (timer_button (1, 0)));
+  g_assert_false (second->paused);
+
+  /* delete the middle one: the others close the gap */
+  int y_last_before;
+  gtk_window_get_position (GTK_WINDOW (nut_timerwin_get (2)), NULL, &y_last_before);
+  gtk_button_clicked (GTK_BUTTON (timer_button (1, 1)));
+  g_assert_cmpuint (nut_timer_count (), ==, 2);
+  spin (200);
+  g_assert_true (window_text_has (nut_timerwin_get (1), "Timer"));
+  int y_now;
+  gtk_window_get_position (GTK_WINDOW (nut_timerwin_get (1)), NULL, &y_now);
+  g_assert_cmpint (y_now, <, y_last_before);
+  g_assert_null (nut_timerwin_get (2));
+
+  /* an expired timer's window goes away by itself */
+  g_assert_true (nut_timer_activate ("new:1s quick"));
+  spin (100);
+  g_assert_nonnull (nut_timerwin_get (2));
+  for (int i = 0; i < 400 && nut_timerwin_get (2); i++)
+    spin (10);
+  g_assert_null (nut_timerwin_get (2));
+
+  /* the popup keeps the keyboard while timer windows come and go */
+  open_popup ();
+  g_assert_true (nut_timer_activate ("new:3m while typing"));
+  spin (300);
+  g_assert_true (gtk_window_is_active (GTK_WINDOW (win)));
+  nut_launcher_hide (l);
+
+  /* recreated windows (language change) */
+  nut_timerwin_shutdown ();
+  g_assert_null (nut_timerwin_get (0));
+  nut_timerwin_update (NULL);
+  g_assert_nonnull (nut_timerwin_get (2));
+
+  while (nut_timer_list ())
+    nut_timer_cancel (((NutTimer *) nut_timer_list ()->data)->id);
+  g_assert_null (nut_timerwin_get (0));
+  nut_timerwin_shutdown ();
   nut_timer_shutdown ();
 }
 
@@ -634,6 +768,12 @@ test_icon (void)
         GdkPixbuf *pb = nut_gear_pixbuf (size, &c);
         g_assert_nonnull (pb);
         g_object_unref (pb);
+        for (int g = NUT_GLYPH_PAUSE; g <= NUT_GLYPH_CLOSE; g++)
+          {
+            pb = nut_glyph_pixbuf (g, size, &c);
+            g_assert_nonnull (pb);
+            g_object_unref (pb);
+          }
       }
 }
 
@@ -665,6 +805,7 @@ main (int argc, char **argv)
   g_test_add_func ("/ui/broken-names", test_broken_names);
   g_test_add_func ("/ui/random-input", test_random_input);
   g_test_add_func ("/ui/timer-rows", test_timer_rows);
+  g_test_add_func ("/ui/timer-windows", test_timer_windows);
   g_test_add_func ("/ui/recreate", test_recreate);
   g_test_add_func ("/ui/clipboard", test_clipboard);
   g_test_add_func ("/ui/windows", test_windows);

@@ -44,7 +44,7 @@ Type `?` in the launcher to see every command. Pressing Enter on a help row puts
 | `>command` | Run a shell command in the background; a notification appears if it fails (Shift+Enter runs it in a terminal) |
 | `?text` | Web search |
 | `~/`, `/` | Open a path (Tab completes) |
-| `t 5m`, `t 1h30m meeting`, `t 15:30` | Start a timer. A bare number means minutes. `t ` alone lists running timers; Enter cancels one |
+| `t 5m`, `t 1h30m meeting`, `t 15:30` | Start a timer (up to 5 at once). A bare number means minutes. `t ` alone lists running timers; Enter cancels one |
 | `e text` | Search emoji by name or keyword (`e fire`, `e heart`). Enter copies it; `e ` alone lists your most used |
 | `cb text` | Search the clipboard history. Enter copies, Shift+Delete removes the entry |
 
@@ -58,7 +58,7 @@ Open windows appear in normal results (matched by title and WM_CLASS). Enter bri
 
 ### Timers
 
-When a timer ends you get a desktop notification with a "Snooze 5 min" button, and a sound. The remaining time is shown next to the panel icon (can be turned off). End times are wall-clock based, so timers stay correct across suspend, and they are saved to `~/.local/share/nut-launcher/timers.ini` so they survive panel restarts.
+Each running timer gets a small window at the top right of the screen, stacked downwards, showing the time left with buttons to pause/resume and delete it. The windows never take the keyboard focus and follow the launcher theme. When a timer ends you get a desktop notification with a "Snooze 5 min" button, and a sound. End times are wall-clock based, so timers stay correct across suspend, and they are saved to `~/.local/share/nut-launcher/timers.ini` so they survive panel restarts, paused ones included.
 
 ### Emoji
 
@@ -77,7 +77,7 @@ Kept in memory only (up to 200 entries, never written to disk). Text copied by p
 - `src/windows.c` window list and switching via EWMH, plain Xlib
 - `src/clip.c` clipboard history
 - `src/emoji.c` emoji search (reads IBus `.dict` GVariant files directly; no libibus)
-- `src/timer.c` timers (notifications via org.freedesktop.Notifications over GDBus)
+- `src/timer.c` timers (notifications via org.freedesktop.Notifications over GDBus), `src/timerwin.c` their windows
 - `src/cmd.c` runs shell commands and reports failures
 - `src/calc.c` expression parser, `src/match.c` text normalization and scoring, `src/history.c` launch counts
 - `po/` translations

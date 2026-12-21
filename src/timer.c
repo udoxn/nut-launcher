@@ -3,7 +3,8 @@
 /* Timers: "t 5m", "t 1h30m 会議", "t 3分 カップ麺", "t 15:30".
  * Driven by wall-clock end times checked once a second (only while a timer
  * runs), so they survive suspend; persisted so they survive panel restarts.
- * Expiry raises a desktop notification (with a snooze action) and a sound. */
+ * Expiry raises a desktop notification (with a snooze action) and a sound.
+ * At most NUT_TIMER_MAX run at once; each can be paused. */
 #include "nut.h"
 #include <string.h>
 #include <stdio.h>
@@ -13,14 +14,9 @@
 #define MAX_DURATION ((gint64) 7 * 24 * 3600 * G_USEC_PER_SEC)
 #define SOUND_FILE   "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
 
-typedef struct {
-  guint id;
-  gint64 end;      /* g_get_real_time () based */
-  gint64 total;    /* original length, for display */
-  char *label;
-} Timer;
+typedef NutTimer Timer;
 
-static GList *timers;        /* sorted by end time */
+static GList *timers;        /* sorted by end time, paused ones last */
 static guint next_id = 1;
 static guint tick_source;
 static NutTimerChanged changed_cb;
@@ -46,6 +42,13 @@ cmp_end (gconstpointer a, gconstpointer b)
   return x < y ? -1 : x > y;
 }
 
+static gint
+cmp_id (gconstpointer a, gconstpointer b)
+{
+  guint x = ((const Timer *) a)->id, y = ((const Timer *) b)->id;
+  return x < y ? -1 : x > y;
+}
+
 /* --------------------------------------------------------------- persist */
 
 static void
@@ -59,7 +62,9 @@ save (void)
       return;
     }
   GKeyFile *kf = g_key_file_new ();
-  for (GList *l = timers; l; l = l->next)
+  /* in creation order, which restoring keeps (the windows' order) */
+  GList *by_id = g_list_sort (g_list_copy (timers), cmp_id);
+  for (GList *l = by_id; l; l = l->next)
     {
       Timer *t = l->data;
       char grp[32];
@@ -67,7 +72,10 @@ save (void)
       g_key_file_set_int64 (kf, grp, "end", t->end);
       g_key_file_set_int64 (kf, grp, "total", t->total);
       g_key_file_set_string (kf, grp, "label", t->label ? t->label : "");
+      if (t->paused)
+        g_key_file_set_int64 (kf, grp, "paused_left", t->left);
     }
+  g_list_free (by_id);
   char *dir = g_path_get_dirname (store_path);
   g_mkdir_with_parents (dir, 0700);
   g_free (dir);
@@ -184,7 +192,8 @@ on_action (GDBusConnection *c, const char *sender, const char *path, const char 
   if (g_strcmp0 (action, "snooze") == 0)
     {
       const char *label = g_hash_table_lookup (notif_labels, GUINT_TO_POINTER (id));
-      nut_timer_start (g_get_real_time () + SNOOZE_USEC, SNOOZE_USEC, label);
+      if (!nut_timer_start (g_get_real_time () + SNOOZE_USEC, SNOOZE_USEC, label))
+        g_warning ("nut-launcher: cannot snooze, %d timers are running already", NUT_TIMER_MAX);
     }
   g_hash_table_remove (notif_labels, GUINT_TO_POINTER (id));
 }
@@ -226,9 +235,9 @@ on_tick (gpointer u)
     save ();
   if (changed_cb)
     changed_cb (changed_data);
-  if (!timers)
+  if (!timers || ((Timer *) timers->data)->paused)
     {
-      tick_source = 0;
+      tick_source = 0; /* nothing counts down */
       return G_SOURCE_REMOVE;
     }
   return G_SOURCE_CONTINUE;
@@ -237,7 +246,7 @@ on_tick (gpointer u)
 static void
 ensure_tick (void)
 {
-  if (timers && !tick_source)
+  if (timers && !((Timer *) timers->data)->paused && !tick_source)
     tick_source = g_timeout_add_seconds (1, on_tick, NULL);
 }
 
@@ -273,8 +282,14 @@ nut_timer_init (NutTimerChanged cb, gpointer data)
           t->end = g_key_file_get_int64 (kf, *g, "end", NULL);
           t->total = g_key_file_get_int64 (kf, *g, "total", NULL);
           t->label = g_key_file_get_string (kf, *g, "label", NULL);
-          if (t->end <= 0 || t->total <= 0)
-            timer_free (t); /* damaged entry */
+          if (t->label && !*t->label)
+            g_clear_pointer (&t->label, g_free);
+          t->left = g_key_file_get_int64 (kf, *g, "paused_left", NULL);
+          t->paused = t->left > 0;
+          if (t->paused)
+            t->end = G_MAXINT64;
+          if (t->end <= 0 || t->total <= 0 || g_list_length (timers) >= NUT_TIMER_MAX)
+            timer_free (t); /* damaged entry, or too many */
           else if (t->end <= now)
             {
               fire (t, TRUE);
@@ -311,6 +326,8 @@ nut_timer_shutdown (void)
 guint
 nut_timer_start (gint64 end, gint64 total, const char *label)
 {
+  if (g_list_length (timers) >= NUT_TIMER_MAX)
+    return 0;
   Timer *t = g_slice_new0 (Timer);
   t->id = next_id++;
   t->end = end;
@@ -348,34 +365,48 @@ nut_timer_count (void)
   return g_list_length (timers);
 }
 
-/* remaining time of the soonest timer, e.g. "4:59"; NULL if none */
-char *
-nut_timer_status (void)
+GList *
+nut_timer_list (void)
 {
-  if (!timers)
-    return NULL;
-  return nut_timer_format_remaining (((Timer *) timers->data)->end - g_get_real_time ());
+  return timers;
 }
 
-char *
-nut_timer_tooltip (void)
+gint64
+nut_timer_remaining (const NutTimer *t)
 {
-  if (!timers)
-    return NULL;
-  GString *s = g_string_new (_("Timers"));
-  gint64 now = g_get_real_time ();
+  return t->paused ? t->left : MAX (0, t->end - g_get_real_time ());
+}
+
+/* Pauses a running timer or resumes a paused one. */
+gboolean
+nut_timer_toggle_pause (guint id)
+{
   for (GList *l = timers; l; l = l->next)
     {
       Timer *t = l->data;
-      char *rem = nut_timer_format_remaining (t->end - now);
-      char *clk = format_clock (t->end);
-      g_string_append_c (s, '\n');
-      /* TRANSLATORS: tooltip line: "<label>  <remaining> left (ends <clock>)" */
-      g_string_append_printf (s, _("%s  %s left (%s)"), t->label ? t->label : _("Timer"), rem, clk);
-      g_free (clk);
-      g_free (rem);
+      if (t->id != id)
+        continue;
+      gint64 now = g_get_real_time ();
+      if (t->paused)
+        {
+          t->end = now + t->left;
+          t->left = 0;
+        }
+      else
+        {
+          t->left = MAX (G_USEC_PER_SEC, t->end - now); /* never resumes as already expired */
+          t->end = G_MAXINT64;
+        }
+      t->paused = !t->paused;
+      timers = g_list_delete_link (timers, l);
+      timers = g_list_insert_sorted (timers, t, cmp_end);
+      save ();
+      ensure_tick ();
+      if (changed_cb)
+        changed_cb (changed_data);
+      return TRUE;
     }
-  return g_string_free (s, FALSE);
+  return FALSE;
 }
 
 /* ---------------------------------------------------------------- parse */
@@ -494,7 +525,17 @@ nut_timer_search (const char *arg, GPtrArray *out)
   char *label = NULL;
   GIcon *ic = g_themed_icon_new_with_default_fallbacks ("alarm-symbolic");
 
-  if (nut_timer_parse (arg, &end, &total, &label))
+  gboolean full = g_list_length (timers) >= NUT_TIMER_MAX;
+  if (full)
+    {
+      char *title = g_strdup_printf (g_dngettext (GETTEXT_PACKAGE, "Up to %d timer can run at once",
+                                                  "Up to %d timers can run at once", NUT_TIMER_MAX),
+                                     NUT_TIMER_MAX);
+      g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0, title,
+                                            _("Delete a timer to start another one"), ic, NULL));
+      g_free (title);
+    }
+  else if (nut_timer_parse (arg, &end, &total, &label))
     {
       char *len = format_length (total);
       char *clk = format_clock (end);
@@ -517,14 +558,14 @@ nut_timer_search (const char *arg, GPtrArray *out)
                                           ic, NULL));
   g_free (label);
 
-  gint64 now = g_get_real_time ();
   for (GList *l = timers; l; l = l->next)
     {
       Timer *t = l->data;
-      char *rem = nut_timer_format_remaining (t->end - now);
-      char *clk = format_clock (t->end);
+      char *rem = nut_timer_format_remaining (nut_timer_remaining (t));
+      char *clk = t->paused ? NULL : format_clock (t->end);
       char *title = g_strdup_printf (_("%s left  %s"), rem, t->label ? t->label : "");
-      char *sub = g_strdup_printf (_("Ends at %s · Enter: cancel"), clk);
+      char *sub = t->paused ? g_strdup (_("Paused · Enter: cancel"))
+                            : g_strdup_printf (_("Ends at %s · Enter: cancel"), clk);
       char *data = g_strdup_printf ("cancel:%u", t->id);
       g_ptr_array_add (out, nut_result_new (NUT_KIND_TIMER, 0, title, sub, ic, data));
       g_free (data);
@@ -548,9 +589,9 @@ nut_timer_activate (const char *data)
       char *label = NULL;
       if (!nut_timer_parse (data + 4, &end, &total, &label))
         return FALSE;
-      nut_timer_start (end, total, label);
+      guint id = nut_timer_start (end, total, label);
       g_free (label);
-      return TRUE;
+      return id != 0;
     }
   if (g_str_has_prefix (data, "cancel:"))
     {

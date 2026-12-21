@@ -20,7 +20,8 @@ main (int argc, char **argv)
   if (g_getenv ("NUT_THEME")) /* 0 automatic, 1 light, 2 dark */
     nut_launcher_set_theme (l, atoi (g_getenv ("NUT_THEME")));
   nut_clip_init ();
-  nut_timer_init (NULL, NULL);
+  nut_timer_init (nut_timerwin_update, NULL); /* windows at the top right */
+  nut_timerwin_update (NULL);
 
   if (argc >= 3 && g_str_equal (argv[1], "-timer"))
     {
@@ -40,8 +41,9 @@ main (int argc, char **argv)
           if (g_get_monotonic_time () - last > G_USEC_PER_SEC)
             {
               last = g_get_monotonic_time ();
-              char *st = nut_timer_status ();
-              g_print ("count=%u status=%s\n", nut_timer_count (), st ? st : "-");
+              GList *t = nut_timer_list ();
+              char *st = t ? nut_timer_format_remaining (nut_timer_remaining (t->data)) : NULL;
+              g_print ("count=%u next=%s\n", nut_timer_count (), st ? st : "-");
               g_free (st);
             }
         }

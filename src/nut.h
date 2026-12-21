@@ -113,6 +113,13 @@ void             nut_icon_color_for_mode (NutIconColor mode, GtkWidget *widget, 
 cairo_surface_t *nut_icon_surface        (int size, int scale, const GdkRGBA *color);
 GdkPixbuf       *nut_icon_pixbuf         (int size, const GdkRGBA *color);
 GdkPixbuf       *nut_gear_pixbuf         (int size, const GdkRGBA *color);
+typedef enum { NUT_GLYPH_PAUSE, NUT_GLYPH_PLAY, NUT_GLYPH_CLOSE } NutGlyph;
+GdkPixbuf       *nut_glyph_pixbuf        (NutGlyph glyph, int size, const GdkRGBA *color);
+
+/* timerwin.c ------------------------------------------------------------- */
+void       nut_timerwin_update   (gpointer unused);   /* pass to nut_timer_init () */
+void       nut_timerwin_shutdown (void);
+GtkWidget *nut_timerwin_get      (guint n);
 
 /* i18n.c ----------------------------------------------------------------- */
 void        nut_i18n_set_language   (const char *lang);   /* "" = follow the system */
@@ -126,11 +133,21 @@ typedef void (*NutTimerChanged) (gpointer data);
 void     nut_timer_init     (NutTimerChanged cb, gpointer data); /* cb: every second while running */
 void     nut_timer_shutdown (void);
 gboolean nut_timer_parse    (const char *arg, gint64 *end, gint64 *total, char **label);
-guint    nut_timer_start    (gint64 end, gint64 total, const char *label);
+guint    nut_timer_start    (gint64 end, gint64 total, const char *label); /* 0: NUT_TIMER_MAX reached */
 void     nut_timer_cancel   (guint id);
 guint    nut_timer_count    (void);
-char    *nut_timer_status   (void);
-char    *nut_timer_tooltip  (void);
+#define  NUT_TIMER_MAX 5     /* running at the same time */
+typedef struct {
+  guint    id;               /* increasing: creation order */
+  gint64   end;              /* real time; G_MAXINT64 while paused */
+  gint64   total;            /* original length */
+  gint64   left;             /* remaining time while paused */
+  gboolean paused;
+  char    *label;            /* NULL: none */
+} NutTimer;
+GList   *nut_timer_list     (void);   /* NutTimer*, soonest first; owned by timer.c */
+gint64   nut_timer_remaining (const NutTimer *t);
+gboolean nut_timer_toggle_pause (guint id);
 char    *nut_timer_format_remaining (gint64 usec);
 void     nut_timer_search   (const char *arg, GPtrArray *out);
 gboolean nut_timer_activate (const char *data);
@@ -153,6 +170,10 @@ void         nut_launcher_set_opacity (NutLauncher *l, double opacity);
 /* colours of the popup: the desktop's GTK theme, or a light / dark one of our own */
 typedef enum { NUT_THEME_AUTO, NUT_THEME_LIGHT, NUT_THEME_DARK } NutTheme;
 void         nut_launcher_set_theme   (NutLauncher *l, NutTheme theme);
+/* the same, for everything we draw (popup and timer windows) */
+void         nut_style_init           (void);
+void         nut_style_set_opacity    (double opacity);
+void         nut_style_set_theme      (NutTheme theme);
 
 G_END_DECLS
 

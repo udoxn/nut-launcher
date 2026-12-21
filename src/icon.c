@@ -101,3 +101,46 @@ nut_gear_pixbuf (int size, const GdkRGBA *color)
   cairo_surface_destroy (s);
   return pb;
 }
+
+/* Small single-colour glyphs for the timer windows' buttons. */
+GdkPixbuf *
+nut_glyph_pixbuf (NutGlyph glyph, int size, const GdkRGBA *color)
+{
+  size = MAX (size, 8);
+  cairo_surface_t *s = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, size, size);
+  cairo_t *cr = cairo_create (s);
+  gdk_cairo_set_source_rgba (cr, color);
+  double P = size, w = MAX (1.5, round (P * 0.14));
+
+  switch (glyph)
+    {
+    case NUT_GLYPH_PAUSE:
+      {
+        double bw = round (P * 0.22), h = round (P * 0.62), y = round ((P - h) / 2);
+        cairo_rectangle (cr, round (P * 0.22), y, bw, h);
+        cairo_rectangle (cr, P - round (P * 0.22) - bw, y, bw, h);
+        cairo_fill (cr);
+        break;
+      }
+    case NUT_GLYPH_PLAY:
+      cairo_move_to (cr, P * 0.28, P * 0.18);
+      cairo_line_to (cr, P * 0.80, P * 0.50);
+      cairo_line_to (cr, P * 0.28, P * 0.82);
+      cairo_close_path (cr);
+      cairo_fill (cr);
+      break;
+    case NUT_GLYPH_CLOSE:
+      cairo_set_line_width (cr, w);
+      cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+      cairo_move_to (cr, P * 0.25, P * 0.25);
+      cairo_line_to (cr, P * 0.75, P * 0.75);
+      cairo_move_to (cr, P * 0.75, P * 0.25);
+      cairo_line_to (cr, P * 0.25, P * 0.75);
+      cairo_stroke (cr);
+      break;
+    }
+  cairo_destroy (cr);
+  GdkPixbuf *pb = gdk_pixbuf_get_from_surface (s, 0, 0, size, size);
+  cairo_surface_destroy (s);
+  return pb;
+}

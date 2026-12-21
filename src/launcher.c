@@ -30,9 +30,6 @@ struct _NutLauncher {
   int        fixed_h;      /* frame height with MAX_ROWS rows; 0 = not measured */
   NutLauncherAction settings_cb;
   gpointer   settings_data;
-  GtkCssProvider *opacity_css;     /* opacity and theme colours */
-  double     opacity;
-  NutTheme   theme;
 };
 
 static const char *css =
@@ -47,6 +44,11 @@ static const char *css =
   ".nut-entry image.left { margin-right: 10px; }\n" /* gap between the magnifier and the text */
   ".nut-entry image.right { margin-left: 8px; opacity: 0.55; }\n"
   ".nut-entry image.right:hover { opacity: 1; }\n"
+  ".nut-timer { padding: 3px 4px 3px 12px; border-radius: 10px; }\n"
+  ".nut-timer-time { font-size: 15px; font-weight: bold; font-feature-settings: \"tnum\"; }\n"
+  ".nut-timer-label { font-size: 12px; opacity: 0.75; }\n"
+  ".nut-timer.paused .nut-timer-time { opacity: 0.45; }\n"
+  ".nut-timer button { min-width: 24px; min-height: 24px; padding: 2px; border-radius: 6px; }\n"
   ".nut-list, .nut-list row { background: transparent; }\n"
   ".nut-list row { border-radius: 8px; padding: 4px 8px; }\n"
   ".nut-list row:selected { background-color: @theme_selected_bg_color; }\n"
@@ -944,16 +946,7 @@ nut_launcher_new (void)
 {
   NutLauncher *l = g_new0 (NutLauncher, 1);
 
-  static gboolean css_loaded; /* once, also when the launcher is recreated */
-  if (!css_loaded)
-    {
-      GtkCssProvider *p = gtk_css_provider_new ();
-      gtk_css_provider_load_from_data (p, css, -1, NULL);
-      gtk_style_context_add_provider_for_screen (gdk_screen_get_default (), GTK_STYLE_PROVIDER (p),
-                                                 GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-      g_object_unref (p);
-      css_loaded = TRUE;
-    }
+  nut_style_init ();
 
   l->win = gtk_window_new (GTK_WINDOW_TOPLEVEL);
   GtkWindow *win = GTK_WINDOW (l->win);
@@ -1024,10 +1017,6 @@ nut_launcher_new (void)
   g_signal_connect (l->entry, "style-updated", G_CALLBACK (update_entry_icon), l);
   g_signal_connect (l->entry, "icon-press", G_CALLBACK (on_icon_press), l);
 
-  l->opacity_css = gtk_css_provider_new ();
-  gtk_style_context_add_provider_for_screen (screen, GTK_STYLE_PROVIDER (l->opacity_css),
-                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-  nut_launcher_set_opacity (l, 0.95);
 
   gtk_widget_show_all (l->outer);
   update_entry_icon (l->entry, l);
@@ -1053,9 +1042,6 @@ nut_launcher_free (NutLauncher *l)
   gtk_widget_destroy (l->win);
   if (l->results)
     g_ptr_array_unref (l->results);
-  gtk_style_context_remove_provider_for_screen (gdk_screen_get_default (),
-                                                GTK_STYLE_PROVIDER (l->opacity_css));
-  g_object_unref (l->opacity_css);
   g_free (l->web_tmpl);
   g_free (l);
 }
@@ -1071,44 +1057,82 @@ static const struct {
 };
 #define SELECTED_BG "#3d7bd9"
 
+/* Shared by the popup and the timer windows, which use the same classes. */
+static GtkCssProvider *style_css;  /* opacity and theme colours */
+static double style_opacity = 0.95;
+static NutTheme style_theme = NUT_THEME_AUTO;
+
 static void
-update_css (NutLauncher *l)
+update_css (void)
 {
+  if (!style_css)
+    return;
   char op[G_ASCII_DTOSTR_BUF_SIZE];
-  g_ascii_formatd (op, sizeof op, "%.2f", l->opacity);
+  g_ascii_formatd (op, sizeof op, "%.2f", style_opacity);
   char *css;
-  if (l->theme == NUT_THEME_LIGHT || l->theme == NUT_THEME_DARK)
+  if (style_theme == NUT_THEME_LIGHT || style_theme == NUT_THEME_DARK)
     {
-      const typeof (palettes[0]) *p = &palettes[l->theme];
+      const typeof (palettes[0]) *p = &palettes[style_theme];
       css = g_strdup_printf (
         ".nut-frame { background-color: rgba(%s,%s); border-color: %s; }\n"
         ".nut-frame.flat { background-color: rgb(%s); }\n"
-        ".nut-frame label, .nut-entry { color: %s; caret-color: %s; }\n"
+        ".nut-frame label, .nut-entry, .nut-frame button { color: %s; caret-color: %s; }\n"
+        ".nut-frame button:hover { background-image: none; background-color: %s; border-color: transparent;"
+        " box-shadow: none; }\n"
         ".nut-entry selection { background-color: " SELECTED_BG "; color: #ffffff; }\n"
         ".nut-frame separator { background-color: %s; }\n"
         ".nut-list row:hover { background-color: %s; }\n"
         ".nut-list row:selected { background-color: " SELECTED_BG "; }\n"
         ".nut-list row:selected label { color: #ffffff; }\n",
-        p->bg, op, p->border, p->bg, p->fg, p->fg, p->sep, p->hover);
+        p->bg, op, p->border, p->bg, p->fg, p->fg, p->hover, p->sep, p->hover);
     }
   else /* .nut-frame.flat (no compositor) is more specific and stays opaque */
     css = g_strdup_printf (".nut-frame { background-color: alpha(@theme_base_color, %s); }", op);
-  gtk_css_provider_load_from_data (l->opacity_css, css, -1, NULL);
+  gtk_css_provider_load_from_data (style_css, css, -1, NULL);
   g_free (css);
+}
+
+/* Loads the styles once per process; the launcher can be recreated. */
+void
+nut_style_init (void)
+{
+  if (style_css)
+    return;
+  GdkScreen *screen = gdk_screen_get_default ();
+  GtkCssProvider *p = gtk_css_provider_new ();
+  gtk_css_provider_load_from_data (p, css, -1, NULL);
+  gtk_style_context_add_provider_for_screen (screen, GTK_STYLE_PROVIDER (p), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_unref (p);
+  style_css = gtk_css_provider_new (); /* added later: wins over the base styles */
+  gtk_style_context_add_provider_for_screen (screen, GTK_STYLE_PROVIDER (style_css),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  update_css ();
+}
+
+void
+nut_style_set_opacity (double opacity)
+{
+  style_opacity = CLAMP (opacity, 0.3, 1.0);
+  update_css ();
+}
+
+void
+nut_style_set_theme (NutTheme theme)
+{
+  style_theme = CLAMP (theme, NUT_THEME_AUTO, NUT_THEME_DARK);
+  update_css ();
 }
 
 void
 nut_launcher_set_opacity (NutLauncher *l, double opacity)
 {
-  l->opacity = CLAMP (opacity, 0.3, 1.0);
-  update_css (l);
+  nut_style_set_opacity (opacity);
 }
 
 void
 nut_launcher_set_theme (NutLauncher *l, NutTheme theme)
 {
-  l->theme = CLAMP (theme, NUT_THEME_AUTO, NUT_THEME_DARK);
-  update_css (l);
+  nut_style_set_theme (theme);
 }
 
 void
