@@ -27,10 +27,12 @@ struct _NutLauncher {
   gboolean   path_mode;
   gboolean   timer_mode;
   guint      timer_tick;   /* live countdown while the timer list is shown */
-  int        fixed_h;
+  int        fixed_h;      /* frame height with MAX_ROWS rows; 0 = not measured */
   NutLauncherAction settings_cb;
   gpointer   settings_data;
-  GtkCssProvider *opacity_css;     /* frame height with MAX_ROWS rows; 0 = not measured */
+  GtkCssProvider *opacity_css;     /* opacity and theme colours */
+  double     opacity;
+  NutTheme   theme;
 };
 
 static const char *css =
@@ -1058,15 +1060,55 @@ nut_launcher_free (NutLauncher *l)
   g_free (l);
 }
 
+/* Our own light and dark colours. Only the popup uses them: switching GTK
+ * to a dark variant would also restyle the panel button, and many themes
+ * (Arc-Lighter, Greybird…) ship no dark variant at all. */
+static const struct {
+  const char *bg, *fg, *border, *sep, *hover;
+} palettes[] = {
+  [NUT_THEME_LIGHT] = { "250,250,251", "#1f1f22", "rgba(0,0,0,0.16)", "rgba(0,0,0,0.10)", "rgba(0,0,0,0.05)" },
+  [NUT_THEME_DARK] = { "40,40,44", "#e9e9ec", "rgba(255,255,255,0.14)", "rgba(255,255,255,0.10)", "rgba(255,255,255,0.06)" },
+};
+#define SELECTED_BG "#3d7bd9"
+
+static void
+update_css (NutLauncher *l)
+{
+  char op[G_ASCII_DTOSTR_BUF_SIZE];
+  g_ascii_formatd (op, sizeof op, "%.2f", l->opacity);
+  char *css;
+  if (l->theme == NUT_THEME_LIGHT || l->theme == NUT_THEME_DARK)
+    {
+      const typeof (palettes[0]) *p = &palettes[l->theme];
+      css = g_strdup_printf (
+        ".nut-frame { background-color: rgba(%s,%s); border-color: %s; }\n"
+        ".nut-frame.flat { background-color: rgb(%s); }\n"
+        ".nut-frame label, .nut-entry { color: %s; caret-color: %s; }\n"
+        ".nut-entry selection { background-color: " SELECTED_BG "; color: #ffffff; }\n"
+        ".nut-frame separator { background-color: %s; }\n"
+        ".nut-list row:hover { background-color: %s; }\n"
+        ".nut-list row:selected { background-color: " SELECTED_BG "; }\n"
+        ".nut-list row:selected label { color: #ffffff; }\n",
+        p->bg, op, p->border, p->bg, p->fg, p->fg, p->sep, p->hover);
+    }
+  else /* .nut-frame.flat (no compositor) is more specific and stays opaque */
+    css = g_strdup_printf (".nut-frame { background-color: alpha(@theme_base_color, %s); }", op);
+  gtk_css_provider_load_from_data (l->opacity_css, css, -1, NULL);
+  g_free (css);
+}
+
 void
 nut_launcher_set_opacity (NutLauncher *l, double opacity)
 {
-  char buf[G_ASCII_DTOSTR_BUF_SIZE];
-  g_ascii_formatd (buf, sizeof buf, "%.2f", CLAMP (opacity, 0.3, 1.0));
-  /* .nut-frame.flat (no compositor) is more specific and stays opaque */
-  char *css = g_strdup_printf (".nut-frame { background-color: alpha(@theme_base_color, %s); }", buf);
-  gtk_css_provider_load_from_data (l->opacity_css, css, -1, NULL);
-  g_free (css);
+  l->opacity = CLAMP (opacity, 0.3, 1.0);
+  update_css (l);
+}
+
+void
+nut_launcher_set_theme (NutLauncher *l, NutTheme theme)
+{
+  l->theme = CLAMP (theme, NUT_THEME_AUTO, NUT_THEME_DARK);
+  update_css (l);
 }
 
 void

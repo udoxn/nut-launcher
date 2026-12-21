@@ -150,6 +150,9 @@ typedef void (*NutLauncherAction) (gpointer data);
 void         nut_launcher_set_settings_cb (NutLauncher *l, NutLauncherAction cb, gpointer data);
 /* background opacity, 0.3 .. 1.0 (only visible with a compositor) */
 void         nut_launcher_set_opacity (NutLauncher *l, double opacity);
+/* colours of the popup: the desktop's GTK theme, or a light / dark one of our own */
+typedef enum { NUT_THEME_AUTO, NUT_THEME_LIGHT, NUT_THEME_DARK } NutTheme;
+void         nut_launcher_set_theme   (NutLauncher *l, NutTheme theme);
 
 G_END_DECLS
 

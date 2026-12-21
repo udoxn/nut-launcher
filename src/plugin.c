@@ -28,6 +28,7 @@ typedef struct {
   gboolean clip_history;
   gboolean timer_on_panel;
   NutIconColor icon_color;
+  NutTheme theme;
   int opacity; /* percent */
   char *language; /* "" = follow the system */
 
@@ -164,6 +165,7 @@ load_settings (Nut *n)
           n->opacity = CLAMP (xfce_rc_read_int_entry (rc, "opacity", DEFAULT_OPACITY), 30, 100);
           g_free (n->language);
           n->language = g_strdup (xfce_rc_read_entry (rc, "language", ""));
+          n->theme = CLAMP (xfce_rc_read_int_entry (rc, "theme", NUT_THEME_AUTO), NUT_THEME_AUTO, NUT_THEME_DARK);
           n->icon_color = CLAMP (xfce_rc_read_int_entry (rc, "icon_color", NUT_ICON_AUTO),
                                  NUT_ICON_AUTO, NUT_ICON_BLACK);
           first_run = !xfce_rc_read_bool_entry (rc, "initialized", FALSE);
@@ -200,6 +202,7 @@ save_settings (Nut *n)
   xfce_rc_write_bool_entry (rc, "timer_on_panel", n->timer_on_panel);
   xfce_rc_write_int_entry (rc, "icon_color", n->icon_color);
   xfce_rc_write_int_entry (rc, "opacity", n->opacity);
+  xfce_rc_write_int_entry (rc, "theme", n->theme);
   xfce_rc_write_entry (rc, "language", n->language);
   xfce_rc_write_bool_entry (rc, "initialized", TRUE);
   xfce_rc_close (rc);
@@ -236,6 +239,7 @@ apply_settings (Nut *n)
     {
       nut_launcher_set_web_url (n->launcher, n->web_url);
       nut_launcher_set_opacity (n->launcher, n->opacity / 100.0);
+      nut_launcher_set_theme (n->launcher, n->theme);
     }
 }
 
@@ -260,6 +264,7 @@ get_launcher (Nut *n)
       nut_launcher_set_settings_cb (n->launcher, open_properties, n);
       nut_launcher_set_web_url (n->launcher, n->web_url);
       nut_launcher_set_opacity (n->launcher, n->opacity / 100.0);
+      nut_launcher_set_theme (n->launcher, n->theme);
     }
   return n->launcher;
 }
@@ -457,6 +462,13 @@ on_icon_color_changed (GtkComboBox *c, Nut *n)
 }
 
 static void
+on_theme_changed (GtkComboBox *c, Nut *n)
+{
+  n->theme = gtk_combo_box_get_active (c);
+  nut_launcher_set_theme (get_launcher (n), n->theme);
+}
+
+static void
 on_opacity_changed (GtkRange *r, Nut *n)
 {
   n->opacity = (int) gtk_range_get_value (r);
@@ -597,6 +609,16 @@ on_configure (XfcePanelPlugin *plugin, Nut *n)
   gtk_combo_box_set_active (GTK_COMBO_BOX (color), n->icon_color);
   g_signal_connect (color, "changed", G_CALLBACK (on_icon_color_changed), n);
   gtk_grid_attach (GTK_GRID (grid), color, 1, 3, 1, 1);
+
+  gtk_grid_attach (GTK_GRID (grid), grid_label (_("Launcher theme:")), 0, 5, 1, 1);
+  GtkWidget *theme = gtk_combo_box_text_new ();
+  /* order matches NutTheme */
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (theme), _("Automatic (desktop theme)"));
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (theme), _("Light"));
+  gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (theme), _("Dark"));
+  gtk_combo_box_set_active (GTK_COMBO_BOX (theme), n->theme);
+  g_signal_connect (theme, "changed", G_CALLBACK (on_theme_changed), n);
+  gtk_grid_attach (GTK_GRID (grid), theme, 1, 5, 1, 1);
 
   gtk_grid_attach (GTK_GRID (grid), grid_label (_("Background opacity:")), 0, 6, 1, 1);
   GtkWidget *op = gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 30, 100, 1);

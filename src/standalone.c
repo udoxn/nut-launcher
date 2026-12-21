@@ -17,6 +17,8 @@ main (int argc, char **argv)
   if (g_getenv ("NUT_UI_LANG"))  /* same override as the plugin's Language setting */
     nut_i18n_set_language (g_getenv ("NUT_UI_LANG"));
   NutLauncher *l = nut_launcher_new ();
+  if (g_getenv ("NUT_THEME")) /* 0 automatic, 1 light, 2 dark */
+    nut_launcher_set_theme (l, atoi (g_getenv ("NUT_THEME")));
   nut_clip_init ();
   nut_timer_init (NULL, NULL);
 

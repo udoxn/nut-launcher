@@ -592,6 +592,35 @@ test_settings_button (void)
   g_assert_cmpint (gtk_entry_get_icon_storage_type (GTK_ENTRY (entry), GTK_ENTRY_ICON_SECONDARY), ==, GTK_IMAGE_EMPTY);
 }
 
+static double
+text_lightness (void)
+{
+  GdkRGBA c;
+  spin (400); /* restyled on the next frame, then the theme's colour transition */
+  GtkStyleContext *sc = gtk_widget_get_style_context (entry);
+  gtk_style_context_get_color (sc, gtk_style_context_get_state (sc), &c);
+  return (c.red + c.green + c.blue) / 3;
+}
+
+static void
+test_theme (void)
+{
+  open_popup ();
+  nut_launcher_set_text (l, "?");
+  double automatic = text_lightness ();
+  nut_launcher_set_theme (l, NUT_THEME_DARK);
+  g_assert_cmpfloat (text_lightness (), >, 0.8);
+  nut_launcher_set_opacity (l, 0.5); /* keeps the theme */
+  g_assert_cmpfloat (text_lightness (), >, 0.8);
+  nut_launcher_set_theme (l, NUT_THEME_LIGHT);
+  g_assert_cmpfloat (text_lightness (), <, 0.2);
+  nut_launcher_set_theme (l, 99); /* out of range: clamped */
+  nut_launcher_set_theme (l, NUT_THEME_AUTO);
+  g_assert_cmpfloat (text_lightness (), ==, automatic);
+  nut_launcher_set_opacity (l, 0.95);
+  nut_launcher_hide (l);
+}
+
 static void
 test_icon (void)
 {
@@ -640,6 +669,7 @@ main (int argc, char **argv)
   g_test_add_func ("/ui/clipboard", test_clipboard);
   g_test_add_func ("/ui/windows", test_windows);
   g_test_add_func ("/ui/settings-button", test_settings_button);
+  g_test_add_func ("/ui/theme", test_theme);
   g_test_add_func ("/ui/icon", test_icon);
   int rc = g_test_run ();
   nut_launcher_free (l);
